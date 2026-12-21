@@ -120,7 +120,8 @@ def load_policy(
     ``severity`` only in emergency_dispatch/road_incident ones; ``at <signal>`` names a
     known signal (if signals is given) and is not used on emergency_dispatch; an emv_agent
     target is nearest_hospital or a known hospital (if hospitals is given). Negative
-    cooldowns cannot be written (the grammar has no minus sign) and are syntax errors.
+    cooldowns cannot be written (the grammar has no minus sign) and are syntax errors. A
+    condition nested too deeply for the recursive parser is reported as an error too.
 
     Args:
         source: the policy text.
@@ -137,11 +138,14 @@ def load_policy(
     parser = TriggerPolicyParser(CommonTokenStream(lexer))
     parser.removeErrorListeners()
     parser.addErrorListener(listener)
-    tree = parser.program()
-    if listener.errors:
-        return LoadResult(None, tuple(listener.errors))
-    program = AstBuilder().visitProgram(tree)
-    problems = tuple(_check(program, signals, hospitals))
+    try:
+        tree = parser.program()
+        if listener.errors:
+            return LoadResult(None, tuple(listener.errors))
+        program = AstBuilder().visitProgram(tree)
+        problems = tuple(_check(program, signals, hospitals))
+    except RecursionError:  # the parser, builder and checks recurse on nested conditions
+        return LoadResult(None, (PolicyError(1, 0, "condition nested too deeply"),))
     if problems:
         return LoadResult(None, problems)
     return LoadResult(program)
