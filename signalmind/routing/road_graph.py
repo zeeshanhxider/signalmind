@@ -64,11 +64,15 @@ class RoadGraph:
         nodes: junction ids (internal junctions excluded).
         edges: edge id -> Edge (internal edges excluded).
         signals: traffic-light id -> number of green phases.
+        movements: traffic-light id -> for each green phase, the (from_edge, to_edge) moves it
+            shows green. Optional (empty for hand-built graphs); filled by from_net_xml.
+            When present for a signal, it has exactly one entry per green phase.
     """
 
     nodes: frozenset[str]
     edges: Mapping[str, Edge]
     signals: Mapping[str, int]
+    movements: Mapping[str, tuple[frozenset[tuple[str, str]], ...]] = field(default_factory=dict)
     _out: Mapping[str, tuple[Edge, ...]] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -94,6 +98,11 @@ class RoadGraph:
                 raise ValueError(f"signal {signal!r} is not a node")
             if phases < 1:
                 raise ValueError(f"signal {signal!r} must have >= 1 green phases, got {phases}")
+        movements = {s: tuple(frozenset(m) for m in per) for s, per in self.movements.items()}
+        for signal, per_phase in movements.items():
+            if signal not in signals or len(per_phase) != signals[signal]:
+                raise ValueError(f"movements of {signal!r} must have one entry per green phase")
+        object.__setattr__(self, "movements", MappingProxyType(movements))
         object.__setattr__(self, "nodes", nodes)
         object.__setattr__(self, "edges", MappingProxyType(edges))
         object.__setattr__(self, "signals", MappingProxyType(signals))
@@ -138,14 +147,44 @@ class RoadGraph:
                 length=float(lane.attrib["length"]),
                 speed=float(lane.attrib["speed"]),
             )
+        links: dict[str, list[tuple[int, str, str]]] = {}
+        for c in root.iter("connection"):
+            if c.get("tl") is not None and c.get("linkIndex") is not None:
+                links.setdefault(c.attrib["tl"], []).append(
+                    (int(c.attrib["linkIndex"]), c.attrib["from"], c.attrib["to"])
+                )
         signals: dict[str, int] = {}
+        movements: dict[str, tuple[frozenset[tuple[str, str]], ...]] = {}
         for tl in root.iter("tlLogic"):
-            if tl.attrib["id"] in signals:  # RESCO reads only the first program
+            tl_id = tl.attrib["id"]
+            if tl_id in signals:  # RESCO reads only the first program
                 continue
             states = [p.attrib["state"] for p in tl.iter("phase")]
             greens = [s for s in states if "y" not in s and s.count("r") + s.count("s") != len(s)]
-            signals[tl.attrib["id"]] = len(greens)
-        return cls(nodes=nodes, edges=edges, signals=signals)
+            signals[tl_id] = len(greens)
+            movements[tl_id] = tuple(
+                frozenset((f, t) for i, f, t in links.get(tl_id, ()) if i < len(s) and s[i] in "Gg")
+                for s in greens
+            )
+        return cls(nodes=nodes, edges=edges, signals=signals, movements=movements)
+
+    def phase_for(self, signal: str, from_edge: str, to_edge: str) -> int | None:
+        """Return a green phase of a signal that lets traffic go from one edge to another.
+
+        Requires: nothing.
+        Effects:  none.
+
+        Args:
+            signal: traffic-light id.
+            from_edge: the edge entering the junction.
+            to_edge: the edge leaving it.
+        Returns:
+            The lowest such phase index, or None if the signal or the movement is unknown.
+        """
+        for index, moves in enumerate(self.movements.get(signal, ())):
+            if (from_edge, to_edge) in moves:
+                return index
+        return None
 
     def edge(self, edge_id: str) -> Edge:
         """Return the edge with this id.
