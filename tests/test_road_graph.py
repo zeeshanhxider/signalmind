@@ -10,7 +10,9 @@ Partitions:
   edge lookup of an unknown id raises KeyError;
 - from_net_xml on the vendored grid4x4 network: 32 junctions (internal ones skipped),
   80 roads (internal edges skipped), 16 signals with 8 green phases each (yellow phases
-  not counted).
+  not counted);
+- green-phase rule exactly as RESCO: no 'y' and not all 'r'/'s' (a 'u' phase counts,
+  an all-red phase does not); only the first tlLogic program of a signal is used.
 """
 
 from __future__ import annotations
@@ -91,3 +93,34 @@ def test_from_net_xml_on_grid4x4() -> None:
     assert (a0b0.from_node, a0b0.to_node) == ("A0", "B0")
     assert a0b0.length == pytest.approx(272.8)
     assert a0b0.speed == pytest.approx(13.89)
+
+
+NET = """<net>
+  <junction id="a" type="dead_end"/>
+  <junction id="b" type="traffic_light"/>
+  <junction id=":b_0" type="internal"/>
+  <edge id=":b_0" function="internal"><lane id=":b_0_0" length="5" speed="10"/></edge>
+  <edge id="ab" from="a" to="b"><lane id="ab_0" length="100" speed="10"/></edge>
+  <tlLogic id="b" type="static" programID="0" offset="0">
+    <phase duration="10" state="GGrr"/>
+    <phase duration="3" state="yyrr"/>
+    <phase duration="2" state="rrrr"/>
+    <phase duration="2" state="rruu"/>
+    <phase duration="10" state="rrGG"/>
+  </tlLogic>
+  <tlLogic id="b" type="static" programID="1" offset="0">
+    <phase duration="10" state="GGrr"/>
+  </tlLogic>
+</net>
+"""
+
+
+def test_green_phases_counted_like_resco_first_program_only(tmp_path: Path) -> None:
+    # RESCO: a green phase has no 'y' and is not all 'r'/'s' (so 'rruu' counts);
+    # only the first program of a signal is read.
+    path = tmp_path / "tiny.net.xml"
+    path.write_text(NET)
+    graph = RoadGraph.from_net_xml(path)
+    assert dict(graph.signals) == {"b": 3}
+    assert set(graph.edges) == {"ab"}
+    assert graph.nodes == frozenset({"a", "b"})

@@ -10,10 +10,11 @@ Partitions (based on the rep and the code paths of apply_command):
   Preempt by a new vehicle → True; by another vehicle while held → False;
   ReleasePreemption by the holder → True; by another vehicle → False;
   phase out of range → ValueError and nothing on the bus;
-  non-signal command → ValueError; unknown node → KeyError;
+  non-signal command → ValueError; unknown node → KeyError; blank agent → ValueError with
+  the state unchanged and nothing queued;
 - send: Reroute/Alert go on the bus with no signal; a signal command is rejected;
-- telemetry: stored per signal; unknown signal → KeyError; the grid clock is the latest
-  telemetry time and is used as ``since`` for state changes;
+- telemetry: stored per signal; unknown signal → KeyError; an older record does not replace
+  a newer one; the grid clock is the latest telemetry time and is used as ``since``;
 - held_by(vehicle): every signal held by that vehicle.
 CommandBus: FIFO; drain empties it; get with timeout on an empty bus returns None;
 a non-IssuedCommand is rejected.
@@ -160,3 +161,18 @@ def test_command_bus_fifo_drain_and_timeout(bus: CommandBus) -> None:
     assert bus.get(timeout=0.01) is None
     with pytest.raises(TypeError):
         bus.put(Alert("raw"))  # type: ignore[arg-type]
+
+
+def test_blank_agent_changes_nothing(grid: CityGrid, bus: CommandBus) -> None:
+    with pytest.raises(ValueError, match="issued_by"):
+        grid.apply_command("A", Preempt(4, "amb1"), "")
+    assert grid.state("A").mode is Mode.NORMAL
+    assert grid.state("A").phase == 0
+    assert bus.drain() == ()
+
+
+def test_older_telemetry_does_not_replace_newer(grid: CityGrid) -> None:
+    grid.update_telemetry(telemetry("A", 12.0))
+    grid.update_telemetry(telemetry("A", 10.0))
+    assert grid.telemetry("A") == telemetry("A", 12.0)
+    assert grid.now == 12.0
