@@ -13,7 +13,9 @@ Partitions:
 - usefulness: FRAP builds from RESCO's grid4x4 config (8 phase pairs, 12 directions,
   demand_shape 1) and returns one Q-value per phase; the ``mplight`` state function is exposed;
 - checkpoint format: weights-only save → ``torch.load(weights_only=True)`` → identical Q-values;
-- repeated calls: same cached object; asking for the other SUMO binding raises ValueError.
+- repeated calls: same cached object; asking for the other SUMO binding raises ValueError;
+- completed config: ``network`` is an absolute path to an existing file, ``route`` is None (the
+  caller picks the demand file), ``map``/``algorithm`` are grid4x4/MPLight.
 """
 
 from __future__ import annotations
@@ -71,3 +73,13 @@ def test_weights_only_checkpoint_round_trip(report: dict[str, Any]) -> None:
 def test_repeated_load_is_cached_and_binding_mismatch_raises(report: dict[str, Any]) -> None:
     assert report["cached"] is True
     assert report["mismatch_raises"] is True
+
+
+def test_config_is_completed_with_absolute_network(report: dict[str, Any]) -> None:
+    assert report["network_exists"] is True
+    assert report["network"].endswith(
+        "vendor/resco/resco_benchmark/environments/grid4x4/grid4x4.net.xml"
+    )
+    assert report["route"] is None
+    assert report["map"] == "grid4x4"
+    assert report["algorithm"] == "MPLight"

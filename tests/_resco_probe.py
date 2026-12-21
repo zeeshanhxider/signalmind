@@ -22,7 +22,8 @@ SKIP_DIRS = {".venv", ".git", "__pycache__", ".mypy_cache", ".ruff_cache", ".pyt
 def snapshot() -> dict[str, tuple[int, int]]:
     out: dict[str, tuple[int, int]] = {}
     for root, dirs, files in os.walk(REPO):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.endswith(".egg-info")]
+        # .egg-info folders are NOT skipped: they are one of the kinds RESCO deletes.
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for name in files:
             p = Path(root, name)
             st = p.stat()
@@ -97,6 +98,11 @@ def main() -> None:
         "directions": dict(cfg.directions),
         "demand_shape": int(cfg.demand_shape),
         "mplight_state_callable": callable(mods.states.mplight),
+        "network": str(cfg.network),
+        "network_exists": os.path.isabs(cfg.network) and os.path.isfile(cfg.network),
+        "route": cfg.route,
+        "map": cfg.map,
+        "algorithm": cfg.algorithm,
         "cached": second is mods,
         "mismatch_raises": mismatch_raises,
     }
