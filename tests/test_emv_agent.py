@@ -10,6 +10,8 @@ Partitions:
   after the ambulance has passed it; nothing is held at the end; the result reports arrival,
   trip time and re-routes;
 - congestion: when B's road becomes slow, a Reroute via C is issued and C is pre-empted;
+- a re-route after the next signal was already pre-empted: the hold is moved to the phase
+  that serves the new turn (otherwise the ambulance would wait at red behind its own hold);
 - interrupt (stop set mid-trip): every pre-emption is released anyway (try/finally);
 - the simulation ends before arrival: holds released, result not arrived;
 - an event without a vehicle: not acted.
@@ -49,12 +51,14 @@ MOVES = {
 }
 
 
-def make_grid(bus: CommandBus) -> CityGrid:
+def make_grid(
+    bus: CommandBus, moves: dict[str, tuple[frozenset[tuple[str, str]], ...]] = MOVES
+) -> CityGrid:
     graph = RoadGraph(
         nodes=frozenset("sABCh"),
         edges=EDGES,
         signals={"A": 2, "B": 2, "C": 2},
-        movements=MOVES,
+        movements=moves,
     )
     return CityGrid(graph, hospitals={"h"}, commands=bus)
 
@@ -62,14 +66,22 @@ def make_grid(bus: CommandBus) -> CityGrid:
 class FakeSimulation(threading.Thread):
     """Moves vehicle 'amb' one edge per step; logs every command it receives."""
 
-    def __init__(self, grid: CityGrid, bus: CommandBus, slow_from_step: int | None = None,
-                 steps: int = 20, stop_after: int | None = None) -> None:  # fmt: skip
+    def __init__(
+        self,
+        grid: CityGrid,
+        bus: CommandBus,
+        slow_from_step: int | None = None,
+        steps: int = 20,
+        stop_after: int | None = None,
+        stay_first: int = 0,
+    ) -> None:
         super().__init__(daemon=True)
         self.grid, self.bus = grid, bus
         self.route = ["sA", "AB", "Bh"]
         self.slow_from_step = slow_from_step
         self.steps = steps
         self.stop_after = stop_after
+        self.stay_first = stay_first  # extra steps spent on the first edge (slow approach)
         self.received: list[IssuedCommand] = []
         self.go = threading.Event()
 
@@ -83,7 +95,7 @@ class FakeSimulation(threading.Thread):
                 if isinstance(issued.command, Reroute):
                     self.route = self.route[:position] + list(issued.command.edges)
             t += 5.0
-            if step > 0:
+            if step > self.stay_first:
                 position = min(position + 1, len(self.route))
             arrived = position >= len(self.route)
             edge = self.route[min(position, len(self.route) - 1)]
@@ -185,3 +197,18 @@ def test_event_without_vehicle() -> None:
 
 def test_release_command_type_used() -> None:
     assert ReleasePreemption("amb").vehicle_id == "amb"
+
+
+def test_reroute_after_preempt_moves_the_hold_to_the_new_turn() -> None:
+    # At A, phase 1 serves sA->AB and phase 0 serves sA->AC.
+    moves = dict(MOVES)
+    moves["A"] = (frozenset({("sA", "AC")}), frozenset({("sA", "AB")}))
+    bus = CommandBus()
+    sim = FakeSimulation(make_grid(bus, moves), bus, slow_from_step=1, stay_first=2)
+    run_agent(sim)
+    phases_at_a = [
+        c.command.phase_index for c in sim.received
+        if isinstance(c.command, Preempt) and c.signal_id == "A"
+    ]  # fmt: skip
+    assert phases_at_a == [1, 0]
+    assert sim.grid.held_by("amb") == frozenset()
