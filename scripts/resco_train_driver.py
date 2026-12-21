@@ -24,9 +24,15 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-import resco_benchmark.main as resco_main
-from resco_benchmark.config.config import config as cfg
-from resco_benchmark.multi_signal import MultiSignal
+from signalmind.resco_bridge import vendored_resco_dir
+
+# Before RESCO's config is imported: it rmtrees build/dist/.egg-info entries next to its
+# package, which would be site-packages after a non-editable install.
+vendored_resco_dir()
+
+import resco_benchmark.main as resco_main  # noqa: E402
+from resco_benchmark.config.config import config as cfg  # noqa: E402
+from resco_benchmark.multi_signal import MultiSignal  # noqa: E402
 
 ENV_DIR = Path(cfg.network).parent
 ROUTES = [ENV_DIR / name for name in os.environ["SIGNALMIND_TRAIN_ROUTES"].split(",")]

@@ -25,6 +25,10 @@ python -m pip install --upgrade pip
 pip install -e ".[dev]"              # also installs SUMO 1.29.0 from PyPI
 ```
 
+Always install in **editable** mode (`-e`). The vendored RESCO code must be loaded from
+`vendor/resco/`. On import, RESCO deletes folders ending in `build`/`dist`/`.egg-info`
+next to its package, so we refuse to load it from site-packages.
+
 SUMO comes from the `eclipse-sumo` pip package; no separate install is needed.
 Point `SUMO_HOME` at it (add the line to your shell profile):
 
