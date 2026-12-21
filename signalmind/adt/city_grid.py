@@ -111,12 +111,20 @@ class CityGrid:
             True if the command took effect.
         Raises:
             KeyError: if node_id is not a signal of this grid.
-            ValueError: if command is not a signal command, or its phase is out of range.
+            ValueError: if command is not a signal command, its phase is out of range, or
+                agent is blank. In every error case the grid is unchanged.
         """
         with self._lock:
             self._check_rep()
             state = self._states[node_id]
             now = max(self._clock, state.since)
+            # Build the envelope first: it validates agent, so a bad argument raises before
+            # any state changes (no half-applied command).
+            issued = (
+                IssuedCommand(command, issued_by=agent, signal_id=node_id)
+                if isinstance(command, SetPhase | Preempt | ReleasePreemption)
+                else None
+            )
             match command:
                 case SetPhase(phase_index=phase):
                     accepted = state.set_phase(phase, now)
@@ -130,7 +138,8 @@ class CityGrid:
                         "use send() for Reroute and Alert"
                     )
             if accepted:
-                self._commands.put(IssuedCommand(command, issued_by=agent, signal_id=node_id))
+                assert issued is not None
+                self._commands.put(issued)
             self._check_rep()
             return accepted
 
@@ -159,8 +168,9 @@ class CityGrid:
         """Store the latest measurements of one signal.
 
         Requires: record.signal_id is a signal of this grid.
-        Effects:  record becomes that signal's latest telemetry; the grid clock advances to
-                  record.sim_time if that is later.
+        Effects:  record becomes that signal's latest telemetry unless the stored record for
+                  that signal is newer (later sim_time), in which case record is ignored; the
+                  grid clock advances to record.sim_time if that is later.
 
         Args:
             record: the new measurements.
@@ -171,7 +181,9 @@ class CityGrid:
             self._check_rep()
             if record.signal_id not in self._states:
                 raise KeyError(record.signal_id)
-            self._last_telemetry[record.signal_id] = record
+            stored = self._last_telemetry.get(record.signal_id)
+            if stored is None or record.sim_time >= stored.sim_time:
+                self._last_telemetry[record.signal_id] = record
             self._clock = max(self._clock, record.sim_time)
             self._check_rep()
 

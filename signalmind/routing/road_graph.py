@@ -108,8 +108,9 @@ class RoadGraph:
         Effects:  reads the file.
 
         Junctions and edges marked internal are skipped. An edge's length and speed are its
-        first lane's. A signal's green phases are the phases of its ``tlLogic`` that show
-        green (``G``/``g``) and no yellow (``y``), as in RESCO.
+        first lane's. A signal's green phases are counted exactly as RESCO's ``Signal`` does:
+        phases of its *first* ``tlLogic`` program that contain no ``y`` and are not entirely
+        ``r``/``s``.
 
         Args:
             path: the network file.
@@ -139,8 +140,10 @@ class RoadGraph:
             )
         signals: dict[str, int] = {}
         for tl in root.iter("tlLogic"):
+            if tl.attrib["id"] in signals:  # RESCO reads only the first program
+                continue
             states = [p.attrib["state"] for p in tl.iter("phase")]
-            greens = [s for s in states if ("G" in s or "g" in s) and "y" not in s]
+            greens = [s for s in states if "y" not in s and s.count("r") + s.count("s") != len(s)]
             signals[tl.attrib["id"]] = len(greens)
         return cls(nodes=nodes, edges=edges, signals=signals)
 
