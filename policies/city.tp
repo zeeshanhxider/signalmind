@@ -1,0 +1,10 @@
+# Congestion anywhere wakes the MPLight agent
+trigger "congestion" on traffic_update at any
+  when pressure > 12
+  cooldown 2
+  run pressure_agent(min_green: 10);
+
+# Serious emergencies wake the EMVLight routing agent
+trigger "ambulance" on emergency_dispatch at any
+  when severity >= 2
+  run emv_agent(target: nearest_hospital);

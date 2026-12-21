@@ -1,0 +1,13 @@
+# Deliberately broken policy: the loader must report every error, with its line.
+
+# 1. missing operand after '>'
+trigger "no-operand" on traffic_update when pressure > run pressure_agent();
+
+# 2. missing ';' at the end
+trigger "no-semicolon" on traffic_update when pressure > 5 run pressure_agent()
+
+# 3. unknown agent
+trigger "bad-agent" on traffic_update run teleport_agent();
+
+# 4. a valid trigger
+trigger "fine" on emergency_dispatch when severity >= 1 run emv_agent();
