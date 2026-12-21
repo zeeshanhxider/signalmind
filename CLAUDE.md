@@ -204,6 +204,11 @@ it follow them.
   run `scripts/train_mplight.py`.
 - **`PressureAgent`**: on wake, reads the event's telemetry, asks `MplightPolicy.best_phase(telemetry.mplight_obs)`,
   issues `SetPhase(phase, min_seconds)` (min from the DSL argument), logs the Q-value decision, exits. Skips held signals.
+- As built (`feature/finish`): `AgentContext(event, call, grid, log, stop)`/`AgentResult`; `MplightBaseline` runs the
+  model for every signal (`--controller mplight`). The simulator publishes a `NetworkSnapshot` (ambulance roads, live
+  travel times, final `ended=True`) to `CityGrid.update_network`; the EmvAgent waits with `grid.wait_for_network`,
+  gets the phase for a turn from `RoadGraph.phase_for` (built from the net's tl connections), and moves an existing
+  hold to the new turn's phase after a re-route.
 - **`EmvAgent`** (EMVLight routing): from the ambulance's current edge, loop until it reaches the hospital:
   read live travel times from the latest telemetry snapshot → `find_route` → if the route changed, issue
   `Reroute` → `Preempt` the next signal on the route with the phase that serves the ambulance's approach →
@@ -220,6 +225,9 @@ it follow them.
 - **Thread confinement:** traci only in the simulator thread.
 - Cooldowns: check-and-set in one critical section.
 - Shutdown: `threading.Event`, sentinel event, `executor.shutdown(wait=True)`, then close SUMO.
+- As built: `TriggerDispatcher(events, grid, engine_ref, agents, log, stop=, on_event=)`; cooldown key = (trigger name,
+  signal or vehicle), in simulation seconds; `SignalMindSystem` (app/system.py) wires everything for the CLI and
+  `scripts/evaluate.py`.
 - `docs/THREAD_SAFETY.md`: every shared object, who touches it, why it's safe. **Race proofs:**
   (1) unlocked counter loses updates under 8 threads (`sys.setswitchinterval(1e-6)` in the test) — the GIL does
   not make `+=` atomic; locked counter never does. (2) separate check-then-set cooldown fires twice for 100
