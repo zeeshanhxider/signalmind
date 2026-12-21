@@ -1,0 +1,37 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.env
+
+# --- Tool caches ---
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Generated docs (pdoc) ---
+docs/api/
+
+# --- RESCO run output ---
+# RESCO writes run folders under log_dir and temporary <uuid>.rou.xml files
+# next to the network during training.
+results/
+*-*.rou.xml
+*.replay
+
+# --- Course documents (kept out of git on purpose) ---
+/*.docx
+/*.pptx
+~$*
+
+# --- OS / editors ---
+.DS_Store
+.idea/
+.vscode/

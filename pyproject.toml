@@ -1,0 +1,89 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "signalmind"
+version = "0.1.0"
+description = "Event-triggered traffic agents (MPLight + EMVLight) on SUMO, driven by a trigger-policy DSL."
+readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+# Team version is 3.12 (tested). 3.13+ is not supported by the pinned stack.
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    # SUMO: pin exactly. 1.29.0.1 has no macOS wheels.
+    "eclipse-sumo==1.29.0",
+    "sumolib==1.29.0",
+    "traci==1.29.0",
+    "libsumo==1.29.0",
+    # Deep RL stack used by the vendored RESCO MPLight code.
+    "torch>=2.6,<2.17",
+    "pfrl==0.4.0",
+    "gym==0.26.2",            # imported by pfrl
+    "gymnasium>=1.0,<2",      # imported by RESCO's multi_signal
+    "numpy>=1.26,<2",
+    "quik_config==1.9.1",     # RESCO's config loader
+    # Ours.
+    "antlr4-python3-runtime==4.13.2",
+    "pyyaml>=6,<7",           # config/city.yaml
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "mypy>=1.10",
+    "ruff>=0.6",
+    "pdoc>=14",
+    "antlr4-tools>=0.2",
+    "types-PyYAML",
+]
+
+[tool.setuptools.packages.find]
+include = ["signalmind*"]
+
+[tool.setuptools.package-data]
+signalmind = ["py.typed"]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["vendor", "signalmind/dsl/generated"]
+
+[tool.ruff.lint]
+# D1 = every public module/class/function has a docstring (section 4 of CLAUDE.md).
+select = ["E", "F", "W", "I", "B", "UP", "D1"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test modules need a module docstring (Blackbox/Whitebox), test functions do not.
+"tests/**" = ["D101", "D102", "D103", "D107"]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["signalmind"]
+exclude = ['^signalmind/dsl/generated/', '^vendor/']
+
+[[tool.mypy.overrides]]
+# Untyped third-party code, vendored code and ANTLR output: do not type-check them.
+module = [
+    "resco_benchmark.*",
+    "traci.*",
+    "libsumo.*",
+    "sumolib.*",
+    "pfrl.*",
+    "antlr4.*",
+    "signalmind.dsl.generated.*",
+]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "sumo: needs a working SUMO installation; skipped when SUMO is not available",
+]

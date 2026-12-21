@@ -2,7 +2,9 @@
 
 > Put this file at the root of the repo as `CLAUDE.md`. Claude Code reads it automatically.
 > Domain: **Smart Cities & Transport — adaptive traffic signals + emergency vehicle passage.**
-> Language: **Python 3.11+**. Simulator: **SUMO**. Licence: **GPL-3.0** (because we vendor GPL-3.0 code).
+> Language: **Python 3.12** (team version; `requires-python >=3.11,<3.13`). Simulator: **SUMO 1.29.0**.
+> Licence: **GPL-3.0** for code (because we vendor GPL-3.0 code); the vendored grid4x4 network and route
+> files keep their own **CC BY-NC-SA 4.0** licence.
 
 ## 1. The use case in one paragraph (for the viva)
 
@@ -24,10 +26,13 @@ and *every intersection is always in exactly one valid SUMO phase*.
 - **Copied (vendored) code:** RESCO's MPLight (`agents/action_value/mplight.py`: FRAP network),
   its DQN wrapper (`agents/action_value/pfrl_dqn.py`), the `mplight` state and `pressure` reward
   (`mdp_options/`), the SUMO signal wrapper (`traffic_signal.py`, `multi_signal.py`) and the `grid4x4` network,
-  copied from `github.com/Pi-Star-Lab/RESCO` at commit `f1ed9a1` into `vendor/resco/`, **unmodified except for
-  import paths**, with RESCO's `LICENSE` and a `vendor/resco/README.md` listing every file and change.
+  copied from `github.com/Pi-Star-Lab/RESCO` at commit `f1ed9a1` into `vendor/resco/`, **unmodified** (the
+  package keeps its name `resco_benchmark`, so not even import paths change), with RESCO's `LICENSE` and a
+  `vendor/resco/README.md` listing every file. Five demand files (`grid4x4_1..5.rou.xml`) are extracted
+  unchanged from RESCO's `grid4x4.zip`; the network and routes stay CC BY-NC-SA 4.0 with their own `LICENSE`.
 - **Trained by us with their code:** `scripts/train_mplight.py` calls RESCO's own training runner on grid4x4
-  and saves the model to `models/mplight/`. Training happens offline, before the demo.
+  (demand files 1–4; file 5 is held out for evaluation) and saves the model to `models/mplight/`. Training
+  happens offline, before the demo.
 - **Written by us:** everything graded — the simulator wrapper, events, trigger DSL, ADTs and invariants, the
   agents (the PressureAgent *uses* the trained network through an adapter), EMVLight routing and pre-emption,
   concurrency, tests and docs.
@@ -36,15 +41,19 @@ and *every intersection is always in exactly one valid SUMO phase*.
 
 ## 2. Tech stack (keep it exactly this)
 
-- Python 3.11+, package `signalmind`, `pyproject.toml` (`pip install -e ".[dev]"`).
-- Runtime deps: `eclipse-sumo`, `traci`, `libsumo` (Linux; on Windows/macOS use `traci` — config flag
-  `use_libsumo`), `torch`, `pfrl`, `gymnasium`, `numpy<2`, `antlr4-python3-runtime==4.13.2`, plus whatever the
-  vendored RESCO files import (pin versions in `pyproject.toml`). Dev deps: `pytest`, `mypy`, `ruff`, `pdoc`,
-  `antlr4-tools` (Java needed only to regenerate the parser).
+- Python 3.12 (team version), package `signalmind`, `pyproject.toml` (`pip install -e ".[dev]"`).
+- Runtime deps (pinned in `pyproject.toml`): `eclipse-sumo`, `sumolib`, `traci`, `libsumo` all `==1.29.0`
+  (1.29.0.1 ships no macOS wheels); `torch>=2.6`, `pfrl==0.4.0` (+ `gym==0.26.2`, which pfrl imports),
+  `gymnasium`, `numpy<2`, `quik_config` (RESCO's config loader), `antlr4-python3-runtime==4.13.2`, `pyyaml`
+  (for `config/city.yaml`). Dev deps: `pytest`, `mypy`, `ruff`, `pdoc`, `antlr4-tools` (Java needed only to
+  regenerate the parser).
+- `libsumo` (in-process, fast) works on Linux **and macOS arm64** (tested with 1.29.0); config flag
+  `use_libsumo`. The SUMO GUI cannot run under libsumo, so `--gui` falls back to `traci`.
 - `SUMO_HOME` must point at the `sumo` package folder (README shows how).
 - Grammar `grammar/TriggerPolicy.g4`, generated with the Python3 target into `signalmind/dsl/generated/`
   (`-visitor -no-listener`), and **committed**.
-- `mypy --strict signalmind` (vendor excluded) and `ruff check signalmind tests` must pass.
+- `mypy --strict signalmind` and `ruff check signalmind tests` must pass. Both exclude `vendor/` and the
+  ANTLR output in `signalmind/dsl/generated/` (generated code is not ours to type-check).
 - **Never run with `python -O`** (it strips `assert`, which disables `_check_rep`).
 - Run: `python -m signalmind policies/city.tp [--seconds N] [--seed S] [--controller fixed|maxpressure|mplight] [--gui]`.
 - API docs: `pdoc signalmind -o docs/api` (our Javadoc equivalent).
@@ -53,19 +62,20 @@ and *every intersection is always in exactly one valid SUMO phase*.
 
 ```
 signalmind/
+├── __main__.py   makes `python -m signalmind` work; delegates to app/__main__.py
 ├── model/        frozen dataclasses: TelemetryRecord, TrafficEvent, LogEntry, EventLog, Command types, Route
 ├── adt/          CityGrid, IntersectionState (AF / RI / _check_rep)
 ├── routing/      road_graph.py (from SUMO net), emv_router.py (recursive search + Dijkstra reference)
 ├── dsl/          generated/ + ast.py + ast_builder.py (visitor) + policy_loader.py
 ├── engine/       TriggerEngine
 ├── agents/       Agent protocol, PressureAgent, MplightPolicy (adapter to vendored model), EmvAgent
-├── sim/          SumoSimulation (the ONLY module that calls traci), scenario config
+├── sim/          SumoSimulation (owns the SUMO connection; the only thread that talks to SUMO), scenario config
 ├── runtime/      EventBus, CommandBus, TriggerDispatcher, SharedEventLog
 └── app/          __main__ (CLI + dashboard)
-vendor/resco/     copied RESCO files + LICENSE + README.md (what, from where, which commit, what changed)
+vendor/resco/     copied RESCO files (unmodified) + LICENSE + README.md (what, from where, which commit)
 scripts/          train_mplight.py, evaluate.py
 config/           city.yaml (network files, hospitals, ambulance spawn points, thresholds)
-models/mplight/   trained model (git-lfs or a release asset if large)
+models/mplight/   trained model (~33 KB: committed directly, no git-lfs)
 grammar/  policies/  tests/  docs/
 ```
 
@@ -128,8 +138,10 @@ it follow them.
 - Both ADTs: `_check_rep()` with one `assert` per RI clause, called at the start and end of every public method.
 
 ### sim/ (thread confinement)
-- `SumoSimulation` owns the traci/libsumo connection and **is the only code that calls traci** (traci is not
-  thread-safe: this is our thread-confinement argument). Runs in its own thread. Each control step (5 s, as in
+- `SumoSimulation` owns the traci/libsumo connection and **all SUMO calls happen on its thread** (traci is not
+  thread-safe: this is our thread-confinement argument). The vendored RESCO `Signal` objects also call SUMO,
+  but only through the connection `sim/` hands them and only from the simulator thread, so say "only the
+  simulator thread talks to SUMO", not "only our module calls traci". Runs in its own thread. Each control step (5 s, as in
   RESCO): drain the CommandBus and apply commands (`setPhase`, `vehicle.setRoute`), advance SUMO, read lanes,
   build `TelemetryRecord`s using the **vendored RESCO signal wrapper and `mplight` state function** (so inputs
   match training exactly), publish `TRAFFIC_UPDATE` events, and publish `EMERGENCY_DISPATCH` when an ambulance
@@ -184,11 +196,15 @@ it follow them.
   and change under one lock, so the ambulance always wins.
 
 ### scripts/
-- `train_mplight.py`: runs the vendored RESCO trainer on grid4x4 with MPLight, `save_model=True`, a
-  configurable number of episodes (default 30; RESCO's own default is 100), writes to `models/mplight/`. Print
-  the expected run time per episode after the first one.
-- `evaluate.py`: same seed and demand, three controllers (`fixed`, `maxpressure`, `mplight`), report average
-  delay, queue and trip time; plus ambulance trip time with and without EmvAgent. Writes `docs/RESULTS.md`.
+- `train_mplight.py`: runs the vendored RESCO trainer on grid4x4 with MPLight, `save_model=True`, demand files
+  1–4, a configurable number of episodes (default 100, RESCO's own default; an episode takes a few seconds
+  with libsumo), writes to `models/mplight/`. Print the expected run time per episode after the first one.
+- `evaluate.py`: three controllers (`fixed`, `maxpressure`, `mplight`), report average delay, queue and trip
+  time; plus ambulance trip time with and without EmvAgent. Writes `docs/RESULTS.md`. **Fairness rule:** every
+  controller runs with the **same fixed SUMO seed** (`--seed`) on the **held-out demand file
+  `grid4x4_5.rou.xml`**, which is never used in training.
+- Known limitation, to state in `RESULTS.md`: training itself is not reproducible (RESCO ignores its `seed`
+  option and starts SUMO with `--random`), so two training runs give slightly different models.
 
 ## 6. Tests (write them FIRST, before each module)
 
@@ -284,21 +300,25 @@ Plus `policies/broken.tp` (missing operand, missing `;`, unknown agent, then a v
 - `PAPERS.md`: both papers, full citations; a table **"from the paper / copied from RESCO / written by us /
   left out and why"** for each agent; RESCO credited with link, commit and licence.
 - `RESULTS.md` (from `scripts/evaluate.py`): fixed vs max-pressure vs MPLight; ambulance trip time with and
-  without EmvAgent. One sentence of interpretation each.
+  without EmvAgent. One sentence of interpretation each. Includes a "Known limitations" section
+  (non-reproducible training; evaluation on the held-out demand file only).
 - `UML.md`, `CONCEPT_MAPPING.md` (include docstrings + type hints + pdoc as the Javadoc equivalent, and thread
   confinement of traci), `BUG_LOG.md` (≥ 2 real bugs), `THREAD_SAFETY.md`, `api/` (pdoc), `README.md`
   (install SUMO, set SUMO_HOME, train, run, test).
 
 ## 9. Git workflow (graded)
 
-- `main` protected; `feature/*` and `bugfix/*` branches; `type(scope): summary` commits; tests committed before
-  code where possible; every merge via a PR reviewed by a **teammate**. Claude Code never approves or merges its
-  own PRs.
+- Repo: private, on `zeeshanhxider`. Branch protection on private repos needs a paid plan, so `main` is
+  protected **by convention**: nobody pushes to `main` directly; `feature/*` and `bugfix/*` branches;
+  `type(scope): summary` commits; tests committed before code where possible; every merge via a PR reviewed by a
+  **teammate**. Claude Code never approves or merges its own PRs.
 
 Branch order (do 2 first: it's the riskiest):
-1. `feature/project-skeleton` (pyproject, layout, LICENSE GPL-3.0, CI with pytest/mypy/ruff)
-2. `feature/vendor-resco` (copy files, fix imports, `vendor/resco/README.md`; prove `scripts/train_mplight.py`
-   runs one short episode and saves a model) ← **spike: if this fails, stop and tell the team**
+1. `feature/project-skeleton` (pyproject, layout, LICENSE GPL-3.0, local checks: pytest/mypy/ruff)
+2. `feature/vendor-resco` (copy files unmodified + hash manifest test, `vendor/resco/README.md`; prove
+   `scripts/train_mplight.py` runs one short episode and saves a model; prove RESCO's FRAP model and `mplight`
+   state import in-process without side effects on our repo, or else fall back to our own loader that rebuilds
+   FRAP from `mplight.pt` + `meta.json`) ← **spike: if this fails, stop and tell the team**
 3. `feature/model-immutables`
 4. `feature/adt-citygrid`
 5. `feature/sumo-simulation` (thread-confined traci wrapper, telemetry, CommandBus)
@@ -318,7 +338,8 @@ Branch order (do 2 first: it's the riskiest):
 - Every public function/method/class in `signalmind/`: docstring in the section 4 shape + type hints.
 - Every ADT public method starts and ends with `self._check_rep()`.
 - Never return a mutable internal field: tuples, `frozenset`, `MappingProxyType` over a copy, frozen dataclasses.
-- Only `sim/` touches traci. Only `agents/mplight_policy.py` touches vendored RESCO model classes; only
-  `sim/` touches vendored RESCO signal/state code.
-- Never edit vendored files beyond import paths; record any change in `vendor/resco/README.md`.
+- Only the simulator thread (`sim/`) talks to SUMO. Only `agents/mplight_policy.py` touches vendored RESCO model
+  classes; only `sim/` touches vendored RESCO signal/state code.
+- Never edit vendored files (a hash-manifest test enforces it). Workarounds for upstream quirks go in our
+  code or in arguments, and are documented in `vendor/resco/README.md`.
 - After each feature: `pytest`, `mypy --strict signalmind`, `ruff check` pass before committing.
