@@ -12,7 +12,9 @@ Partitions and boundaries:
 - queue and wait: 0 (boundary) / positive / negative; pressure: negative allowed;
 - int tuples: bool and float entries rejected;
 - mplight_obs: non-empty / empty / non-finite entry;
-- total_pressure: sum including negatives; per-direction accessors use the Direction order.
+- total_pressure: sum including negatives; per-direction accessors use the Direction order;
+- numpy inputs (what RESCO returns): ndarrays and numpy scalars are accepted and stored as
+  plain Python ints/floats; numpy bools are rejected.
 """
 
 from __future__ import annotations
@@ -132,3 +134,30 @@ def test_total_pressure_and_direction_accessors() -> None:
     assert record.queue(Direction.WEST) == 7
     assert record.wait(Direction.SOUTH) == 3.0
     assert record.pressure(Direction.EAST) == -1
+
+
+def test_numpy_inputs_from_resco_are_accepted_as_python_values() -> None:
+    import numpy as np
+
+    obs = np.asarray([2] + [1] * 12)  # what RESCO's mplight state function returns (int64)
+    record = make(
+        sim_time=np.float64(5.0),
+        current_phase=np.int64(2),
+        pressure_by_direction=np.asarray([3, -1, 0, 4]),
+        queue_by_direction=[np.int64(5), np.int64(0), np.int64(2), np.int64(7)],
+        wait_by_direction=np.asarray([1.5, 0.0, 3.0, 4.0], dtype=np.float32),
+        mplight_obs=obs,
+    )
+    obs[0] = 99
+    assert record.mplight_obs[0] == 2.0
+    assert all(type(v) is float for v in record.mplight_obs)
+    assert all(type(v) is int for v in record.pressure_by_direction)
+    assert type(record.current_phase) is int
+    assert record.total_pressure() == 6
+
+
+def test_numpy_bool_entries_rejected() -> None:
+    import numpy as np
+
+    with pytest.raises(TypeError, match="queue_by_direction"):
+        make(queue_by_direction=np.asarray([True, False, True, False]))

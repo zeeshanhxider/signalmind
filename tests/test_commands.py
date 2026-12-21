@@ -9,7 +9,7 @@ Partitions and boundaries:
 - dispatch with ``match``: ``describe_command`` handles every command type;
   ``targets_signal`` is True exactly for SetPhase / Preempt / ReleasePreemption;
 - IssuedCommand: a signal command needs a signal_id, a non-signal command must not have one;
-  issued_by must be non-empty;
+  issued_by must be non-empty; a non-Command object is rejected;
 - immutability: every command is frozen.
 """
 
@@ -99,3 +99,8 @@ def test_issued_command_signal_rules() -> None:
         IssuedCommand(command=ALL[4], issued_by="emv_agent", signal_id="B1")
     with pytest.raises(ValueError, match="issued_by"):
         IssuedCommand(command=ALL[0], issued_by="", signal_id="B1")
+
+
+def test_issued_command_rejects_non_commands() -> None:
+    with pytest.raises(TypeError, match="command"):
+        IssuedCommand(command="set phase 2", issued_by="pressure_agent")  # type: ignore[arg-type]
