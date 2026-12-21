@@ -39,11 +39,17 @@ dev = [
     "types-PyYAML",
 ]
 
+# Two top-level packages: ours, and the vendored RESCO package under its own name
+# (so its imports work with zero edits). Some RESCO subfolders have no __init__.py,
+# hence the namespace-aware finder.
 [tool.setuptools.packages.find]
-include = ["signalmind*"]
+where = [".", "vendor/resco"]
+include = ["signalmind*", "resco_benchmark*"]
+namespaces = true
 
 [tool.setuptools.package-data]
 signalmind = ["py.typed"]
+resco_benchmark = ["config/*.yaml", "environments/LICENSE", "environments/grid4x4/*"]
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]

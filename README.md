@@ -25,6 +25,10 @@ python -m pip install --upgrade pip
 pip install -e ".[dev]"              # also installs SUMO 1.29.0 from PyPI
 ```
 
+Always install in **editable** mode (`-e`). The vendored RESCO code must be loaded from
+`vendor/resco/`. On import, RESCO deletes folders ending in `build`/`dist`/`.egg-info`
+next to its package, so we refuse to load it from site-packages.
+
 SUMO comes from the `eclipse-sumo` pip package; no separate install is needed.
 Point `SUMO_HOME` at it (add the line to your shell profile):
 
@@ -48,10 +52,23 @@ pytest
 **Never run anything with `python -O`.** It strips `assert` statements, which
 disables the `_check_rep` invariant checks.
 
-## Train, run, evaluate
+## Train
 
-Coming in `feature/vendor-resco`, `feature/runtime-concurrency` and
-`feature/evaluation`.
+The trained MPLight model is committed in `models/mplight/` (`mplight.pt` plus
+`meta.json`), so you only need this to retrain:
+
+```bash
+python scripts/train_mplight.py            # 100 episodes, a few seconds each with libsumo
+python scripts/train_mplight.py --episodes 1 --out /tmp/mplight-smoke --verify   # smoke test
+```
+
+It trains with RESCO's own runner on demand files `grid4x4_1..4.rou.xml`.
+`grid4x4_5.rou.xml` is held out for evaluation. See `vendor/resco/README.md` for
+what is vendored and why.
+
+## Run, evaluate
+
+Coming in `feature/runtime-concurrency` and `feature/evaluation`.
 
 ## Licence
 

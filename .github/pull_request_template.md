@@ -28,4 +28,4 @@
 2.
 
 ---
-ruff, mypy --strict and pytest pass locally on the final commit. Claude Code never approves or merges its own PRs: a teammate does.
+ruff, mypy --strict and pytest pass locally on the final commit. Reviewed by `/code-review` (see the "Automated review (Claude Code)" comment), then merged with a merge commit.
