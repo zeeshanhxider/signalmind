@@ -97,8 +97,8 @@ experiment runners and the plotting utilities. None of them is imported by the f
    - In-process use goes through `signalmind/resco_bridge.py`. It swaps `sys.argv`
      only during the import, with an `argv[0]` containing `utils`, which makes RESCO
      skip its chdir, run-folder and logging setup. It restores cwd, argv, logging and
-     stdout afterwards, and fills in the two config fields that skipped setup would
-     have set.
+     stdout afterwards, then completes the config fields we read (directions,
+     absolute network path, map, algorithm; route left to the caller).
    - `tests/test_resco_bridge.py` proves the import creates, deletes and changes nothing in the repo.
    - The `rmtree` itself cannot be switched off. So before any import of RESCO's config
      (bridge and training driver), `vendored_resco_dir()` checks that `resco_benchmark`
