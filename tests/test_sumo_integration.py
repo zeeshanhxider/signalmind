@@ -11,6 +11,8 @@ Partitions:
 - the max-pressure baseline also runs;
 - end_time not a multiple of step_length: the last step is shortened, no error;
 - an ambulance with no route to any hospital is skipped with a log message, the run goes on;
+- a NetworkSnapshot is published every step (travel times for all 80 roads, the ambulance's
+  road once it has departed, arrival at the hospital), and a final one with ended=True;
 - thread confinement: SUMO is only touched from the simulator thread (the simulation
   records the ids of the threads that called SUMO).
 """
@@ -27,6 +29,7 @@ from signalmind.model import (
     EventType,
     IssuedCommand,
     LogEntry,
+    NetworkSnapshot,
     Preempt,
     ReleasePreemption,
     SetPhase,
@@ -49,6 +52,7 @@ def run(
     commands: CommandBus | None = None,
     ambulances: tuple[AmbulanceSpec, ...] = DEFAULT_AMB,
     log: list[LogEntry] | None = None,
+    network: list[NetworkSnapshot] | None = None,
 ) -> tuple[SumoSimulation, list[TrafficEvent]]:
     scenario = dataclasses.replace(load_scenario(CITY), end_time=end_time, ambulances=ambulances)
     events = EventBus()
@@ -58,6 +62,7 @@ def run(
         events,
         controller=controller,
         on_log=None if log is None else log.append,
+        on_network=None if network is None else network.append,
     )
     sim.start()
     received: list[TrafficEvent] = []
@@ -116,3 +121,14 @@ def test_unroutable_ambulance_is_skipped() -> None:
     _, events = run("fixed", end_time=30.0, ambulances=(stuck,), log=log)
     assert not any(e.type is EventType.EMERGENCY_DISPATCH for e in events)
     assert any("amb_stuck" in entry.message for entry in log)
+
+
+def test_network_snapshots_track_the_ambulance() -> None:
+    network: list[NetworkSnapshot] = []
+    run("fixed", end_time=300.0, network=network)
+    assert len(network) == 300 // 5 + 1
+    assert network[-1].ended and not any(s.ended for s in network[:-1])
+    assert all(len(s.edge_times) == 80 for s in network[:-1])
+    seen = [s.vehicles["amb_test"] for s in network if "amb_test" in s.vehicles]
+    assert seen and seen[0].edge_id.startswith("left0A0")
+    assert seen[-1].arrived

@@ -20,6 +20,7 @@ from signalmind.model.commands import (
 from signalmind.model.direction import Direction
 from signalmind.model.events import MAX_SEVERITY, EventType, TrafficEvent
 from signalmind.model.log import EventLog, LogEntry
+from signalmind.model.network import NetworkSnapshot, VehicleStatus
 from signalmind.model.route import Route
 from signalmind.model.telemetry import TelemetryRecord
 
@@ -32,6 +33,7 @@ __all__ = [
     "EventType",
     "IssuedCommand",
     "LogEntry",
+    "NetworkSnapshot",
     "Preempt",
     "ReleasePreemption",
     "Reroute",
@@ -39,6 +41,7 @@ __all__ = [
     "SetPhase",
     "TelemetryRecord",
     "TrafficEvent",
+    "VehicleStatus",
     "describe_command",
     "targets_signal",
 ]

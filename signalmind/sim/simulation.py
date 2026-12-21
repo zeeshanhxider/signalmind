@@ -14,12 +14,14 @@ import sumolib
 from signalmind.model import (
     Alert,
     LogEntry,
+    NetworkSnapshot,
     Preempt,
     ReleasePreemption,
     Reroute,
     SetPhase,
     TelemetryRecord,
     TrafficEvent,
+    VehicleStatus,
 )
 from signalmind.resco_bridge import RescoModules, load_resco, loaded_binding
 from signalmind.routing import RoadGraph
@@ -75,6 +77,7 @@ class SumoSimulation(threading.Thread):
         stop: threading.Event | None = None,
         on_log: Callable[[LogEntry], None] | None = None,
         tripinfo: Path | None = None,
+        on_network: Callable[[NetworkSnapshot], None] | None = None,
     ) -> None:
         """Prepare the simulation; ``start()`` runs it.
 
@@ -90,6 +93,9 @@ class SumoSimulation(threading.Thread):
             stop: set it to end the run early.
             on_log: receives Alert messages and failed commands (default: logging).
             tripinfo: if given, SUMO writes per-vehicle trip statistics there.
+            on_network: receives a NetworkSnapshot after every step (ambulance positions and
+                live travel times; usually CityGrid.update_network), and a final one with
+                ended=True when the run stops for any reason.
         Raises:
             ValueError: if controller is an unknown name, or RESCO is already loaded in this
                 process with a different SUMO binding than this run needs (the GUI needs
@@ -114,6 +120,10 @@ class SumoSimulation(threading.Thread):
         self._stop_event = stop or threading.Event()
         self._on_log = on_log
         self._tripinfo = tripinfo
+        self._on_network = on_network
+        self._last_network: NetworkSnapshot | None = None
+        self._ambulance_road: dict[str, str] = {}  # vehicle -> last road seen
+        self._arrived: set[str] = set()
         # Simulator-thread state (touched only inside run()).
         self._holds: dict[str, tuple[int, float]] = {}  # signal -> (phase, until)
         self._preempted: dict[str, tuple[int, str]] = {}  # signal -> (phase, vehicle)
@@ -139,6 +149,14 @@ class SumoSimulation(threading.Thread):
             self.error = exc
             logger.exception("simulation failed")
         finally:
+            if self._on_network is not None:
+                last = self._last_network
+                self._on_network(NetworkSnapshot(
+                    sim_time=0.0 if last is None else last.sim_time,
+                    edge_times={} if last is None else last.edge_times,
+                    vehicles={} if last is None else last.vehicles,
+                    ended=True,
+                ))  # fmt: skip
             self._events.close()
 
     def _touch(self) -> None:
@@ -177,6 +195,7 @@ class SumoSimulation(threading.Thread):
                 for s, sig in signals.items():
                     sig.switch_phase(self._desired_phase(s, sig, tele[s], now, controller))
                 departed: list[str] = []
+                arrived: list[str] = []
                 # The last step is shortened so SUMO is never stepped past its --end time.
                 seconds = min(scenario.step_length, math.ceil(scenario.end_time - now))
                 for _ in range(seconds):
@@ -184,6 +203,7 @@ class SumoSimulation(threading.Thread):
                     for sig in signals.values():
                         sig.step()
                     departed.extend(conn.simulation.getDepartedIDList())
+                    arrived.extend(conn.simulation.getArrivedIDList())
                 now = float(conn.simulation.getTime())
                 for sig in signals.values():
                     sig.observe()
@@ -193,6 +213,7 @@ class SumoSimulation(threading.Thread):
                     self._events.put(TrafficEvent.traffic_update(tele[s]))
                 for vehicle_id in departed:
                     self._publish_dispatch(vehicle_id, now)
+                self._publish_network(conn, graph, arrived, now)
         finally:
             self._touch()
             conn.close()
@@ -313,6 +334,21 @@ class SumoSimulation(threading.Thread):
         if hold is not None and now < hold[1]:
             return hold[0]
         return controller.choose(telemetry, float(signal.time_in_phase))
+
+    def _publish_network(self, conn: Any, graph: RoadGraph, arrived: list[str], now: float) -> None:
+        if self._on_network is None:
+            return
+        self._arrived.update(v for v in arrived if v in self._ambulances)
+        present = set(conn.vehicle.getIDList())
+        vehicles: dict[str, VehicleStatus] = {}
+        for vid in self._ambulances:
+            if vid in present:
+                self._ambulance_road[vid] = str(conn.vehicle.getRoadID(vid))
+            if vid in self._ambulance_road:
+                vehicles[vid] = VehicleStatus(vid, self._ambulance_road[vid], vid in self._arrived)
+        times = {e: max(0.0, float(conn.edge.getTraveltime(e))) for e in graph.edges}
+        self._last_network = NetworkSnapshot(sim_time=now, edge_times=times, vehicles=vehicles)
+        self._on_network(self._last_network)
 
     def _publish_dispatch(self, vehicle_id: str, now: float) -> None:
         amb = self._ambulances.get(vehicle_id)

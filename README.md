@@ -11,8 +11,8 @@ AAAI paper:
 - **EmvAgent**: EMVLight dynamic routing and signal pre-emption for
   ambulances (Su et al., AAAI 2022), implemented from the paper.
 
-> Status: project skeleton. Training, simulation and agents arrive in later
-> branches (see `CLAUDE.md`, section 9).
+> Status: complete. Results: `docs/RESULTS.md`. Design: `docs/UML.md`,
+> `docs/THREAD_SAFETY.md`, `docs/CONCEPT_MAPPING.md`. Sources: `docs/PAPERS.md`.
 
 ## Install
 
@@ -66,9 +66,33 @@ It trains with RESCO's own runner on demand files `grid4x4_1..4.rou.xml`.
 `grid4x4_5.rou.xml` is held out for evaluation. See `vendor/resco/README.md` for
 what is vendored and why.
 
-## Run, evaluate
+## Run
 
-Coming in `feature/runtime-concurrency` and `feature/evaluation`.
+```bash
+python -m signalmind policies/city.tp                       # 1 simulated hour, dashboard every 60 s
+python -m signalmind policies/city.tp --seconds 600 --gui    # watch it in sumo-gui
+python -m signalmind policies/city.tp --controller maxpressure --seed 7
+```
+
+- `policies/city.tp`: congestion (`pressure > 4`) wakes the MPLight **PressureAgent**; an
+  ambulance (`severity >= 2`) wakes the EMVLight **EmvAgent**.
+- `config/city.yaml`: network, held-out demand file 5, seed, hospitals, ambulances.
+- Edit the `.tp` file while it runs: it is hot-reloaded. A broken edit keeps the old policy
+  and prints the errors.
+- `--controller fixed|maxpressure|mplight`: what the signals do when no agent drives them.
+- `python -m signalmind policies/broken.tp` shows the error messages.
+
+## Evaluate
+
+```bash
+python scripts/evaluate.py          # about 20 s; writes docs/RESULTS.md
+```
+
+## API docs
+
+```bash
+pdoc signalmind -o docs/api         # our Javadoc equivalent
+```
 
 ## Licence
 

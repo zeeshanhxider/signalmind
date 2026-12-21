@@ -11,6 +11,7 @@ from signalmind.model import (
     Alert,
     Command,
     IssuedCommand,
+    NetworkSnapshot,
     Preempt,
     ReleasePreemption,
     Reroute,
@@ -71,7 +72,10 @@ class CityGrid:
         self._last_telemetry: dict[str, TelemetryRecord] = {}
         self._clock = 0.0
         self._commands = commands
+        self._network: NetworkSnapshot | None = None
         self._lock = threading.RLock()
+        # Signalled whenever a newer network snapshot arrives (EmvAgent waits on it).
+        self._network_changed = threading.Condition(self._lock)
         self._check_rep()
 
     def _check_rep(self) -> None:
@@ -86,6 +90,9 @@ class CityGrid:
         assert self._clock >= 0, "clock >= 0"
         assert all(r.sim_time <= self._clock for r in self._last_telemetry.values()), (
             "clock >= telemetry times"
+        )
+        assert self._network is None or self._network.sim_time <= self._clock, (
+            "clock >= network time"
         )
 
     # --- commands ------------------------------------------------------------------------
@@ -218,6 +225,70 @@ class CityGrid:
             view = MappingProxyType(dict(self._last_telemetry))
             self._check_rep()
             return view
+
+    # --- network state (for the EmvAgent) -------------------------------------------------
+
+    def update_network(self, snapshot: NetworkSnapshot) -> None:
+        """Store the simulator's latest network snapshot and wake agents waiting for it.
+
+        Requires: snapshot is a NetworkSnapshot.
+        Effects:  snapshot becomes the latest one unless the stored snapshot is newer (an
+                  ``ended`` snapshot of the same time still replaces it); every thread blocked
+                  in wait_for_network is woken. The grid clock advances to snapshot.sim_time.
+
+        Args:
+            snapshot: the network state after one simulator step.
+        """
+        with self._lock:
+            self._check_rep()
+            old = self._network
+            if (
+                old is None
+                or snapshot.sim_time > old.sim_time
+                or (snapshot.sim_time == old.sim_time and snapshot.ended)
+            ):
+                self._network = snapshot
+                self._clock = max(self._clock, snapshot.sim_time)
+                self._network_changed.notify_all()
+            self._check_rep()
+
+    def network_snapshot(self) -> NetworkSnapshot | None:
+        """Return the latest network snapshot, or None before the first one.
+
+        Requires: nothing.
+        Effects:  none.
+
+        Returns:
+            The latest NetworkSnapshot (immutable), or None.
+        """
+        with self._lock:
+            self._check_rep()
+            return self._network
+
+    def wait_for_network(self, after: float, timeout: float) -> NetworkSnapshot | None:
+        """Block until there is a snapshot newer than ``after`` (or the network has ended).
+
+        Requires: timeout >= 0.
+        Effects:  may block the calling thread for up to timeout seconds (the lock is released
+                  while waiting).
+
+        Args:
+            after: simulation time of the last snapshot the caller has seen (-1 for none).
+            timeout: maximum real seconds to wait.
+        Returns:
+            The latest snapshot if its sim_time > after, or if it is ``ended`` (so waiters
+            learn that the simulation stopped); otherwise None after the timeout.
+        """
+
+        def ready() -> bool:
+            snap = self._network
+            return snap is not None and (snap.sim_time > after or snap.ended)
+
+        with self._lock:
+            self._check_rep()
+            if not self._network_changed.wait_for(ready, timeout=timeout):
+                return None
+            return self._network
 
     # --- observers -----------------------------------------------------------------------
 
