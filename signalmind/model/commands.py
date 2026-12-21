@@ -28,7 +28,9 @@ class SetPhase:
 
     def __post_init__(self) -> None:
         """Check the rep invariant; raise ValueError/TypeError naming the bad field."""
-        _checks.non_negative_int("phase_index", self.phase_index)
+        object.__setattr__(
+            self, "phase_index", _checks.non_negative_int("phase_index", self.phase_index)
+        )
         object.__setattr__(
             self, "min_seconds", _checks.finite_non_negative("min_seconds", self.min_seconds)
         )
@@ -46,7 +48,9 @@ class Preempt:
 
     def __post_init__(self) -> None:
         """Check the rep invariant; raise ValueError/TypeError naming the bad field."""
-        _checks.non_negative_int("phase_index", self.phase_index)
+        object.__setattr__(
+            self, "phase_index", _checks.non_negative_int("phase_index", self.phase_index)
+        )
         _checks.text("vehicle_id", self.vehicle_id)
 
 
@@ -144,8 +148,8 @@ class IssuedCommand:
 
     This envelope is what goes on the CommandBus to the simulator thread.
 
-    Rep invariant: issued_by is non-blank; signal_id is a non-blank string if and only if
-    ``targets_signal(command)``, otherwise None.
+    Rep invariant: command is one of the five Command types; issued_by is non-blank;
+    signal_id is a non-blank string if and only if ``targets_signal(command)``, otherwise None.
 
     Attributes:
         command: what to do.
@@ -158,7 +162,9 @@ class IssuedCommand:
     signal_id: str | None = None
 
     def __post_init__(self) -> None:
-        """Check the rep invariant; raise ValueError naming the bad field."""
+        """Check the rep invariant; raise TypeError/ValueError naming the bad field."""
+        if not isinstance(self.command, SetPhase | Preempt | ReleasePreemption | Reroute | Alert):
+            raise TypeError(f"command must be a Command, got {self.command!r}")
         _checks.text("issued_by", self.issued_by)
         if targets_signal(self.command):
             _checks.text("signal_id", self.signal_id)

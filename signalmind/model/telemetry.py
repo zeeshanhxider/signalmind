@@ -59,7 +59,9 @@ class TelemetryRecord:
         _checks.text("signal_id", self.signal_id)
         setattr_ = object.__setattr__
         setattr_(self, "sim_time", _checks.finite_non_negative("sim_time", self.sim_time))
-        _checks.non_negative_int("current_phase", self.current_phase)
+        setattr_(
+            self, "current_phase", _checks.non_negative_int("current_phase", self.current_phase)
+        )
         setattr_(
             self,
             "pressure_by_direction",

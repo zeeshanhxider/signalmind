@@ -67,7 +67,8 @@ class TrafficEvent:
         if not isinstance(self.type, EventType):
             raise TypeError(f"type must be an EventType, got {self.type!r}")
         object.__setattr__(self, "sim_time", _checks.finite_non_negative("sim_time", self.sim_time))
-        if _checks.non_negative_int("severity", self.severity) > MAX_SEVERITY:
+        object.__setattr__(self, "severity", _checks.non_negative_int("severity", self.severity))
+        if self.severity > MAX_SEVERITY:
             raise ValueError(f"severity must be <= {MAX_SEVERITY}, got {self.severity}")
         for name in ("signal_id", "vehicle_id", "origin_edge", "target_hospital"):
             _checks.optional_text(name, getattr(self, name))
