@@ -191,8 +191,9 @@ it follow them.
   `min_green` (number >= 0, default 10) and `target` (`nearest_hospital` or a hospital); `queue`/`wait`/`pressure`
   only in traffic_update conditions, `severity` only in emergency/incident ones; `at <signal>` must be known and is
   not allowed on emergency_dispatch. A negative cooldown is a *syntax* error (no minus sign in the grammar).
-- `TriggerEngine.match(event) -> tuple[AgentCall, ...]`, pure and stateless. Hot reload swaps the engine
-  reference under a lock.
+- `TriggerEngine.match(event) -> tuple[Trigger, ...]` (each Trigger carries its AgentCall, name and cooldown),
+  pure and stateless. Hot reload: `EngineRef.reload(path)` swaps the engine reference under a lock, only if the new
+  policy loads without errors.
 
 ### agents/
 - `Agent` protocol: `run(ctx) -> AgentResult`. One call = wake, act, return.
