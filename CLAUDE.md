@@ -115,13 +115,21 @@ it follow them.
   tuple[int, ...]`, `queue_by_direction: tuple[int, ...]`, `wait_by_direction: tuple[float, ...]`,
   `mplight_obs: tuple[float, ...]` (the exact observation vector the trained model expects).
   `__post_init__` copies any sequence argument into a tuple (defensive copying) and validates.
-  `total_pressure() -> int`.
-- `TrafficEvent`: `type` (TRAFFIC_UPDATE, EMERGENCY_DISPATCH, ROAD_INCIDENT), `signal_id`, `sim_time`,
-  `telemetry`, `severity`, `vehicle_id`, `origin_edge`, `target_hospital`.
+  `total_pressure() -> int`. The three per-direction tuples have exactly 4 entries in `Direction` order
+  (`NORTH, EAST, SOUTH, WEST`; `Direction` enum, used by the DSL's `queue(NORTH)`), with accessors
+  `queue(d)`, `wait(d)`, `pressure(d)`.
+- `TrafficEvent`: `type` (`EventType`: TRAFFIC_UPDATE, EMERGENCY_DISPATCH, ROAD_INCIDENT), `signal_id`, `sim_time`,
+  `telemetry`, `severity` (`0..MAX_SEVERITY`, 5), `vehicle_id`, `origin_edge`, `target_hospital`. Built with
+  factories `traffic_update(telemetry)`, `emergency_dispatch(...)`, `road_incident(...)`; each type's required
+  fields are part of the rep invariant.
 - **Command hierarchy:** `SetPhase(phase_index, min_seconds)`, `Preempt(phase_index, vehicle_id)`,
   `ReleasePreemption(vehicle_id)`, `Reroute(vehicle_id, edges: tuple[str, ...])`, `Alert(message)`;
-  `Command = SetPhase | Preempt | ReleasePreemption | Reroute | Alert`. Validate in `__post_init__`; dispatch with `match`.
-- `LogEntry`, `EventLog` (`entries: tuple[...]`, `with_entry` returns a new log), `Route` (`nodes`, `edges`, `seconds`).
+  `Command = SetPhase | Preempt | ReleasePreemption | Reroute | Alert`. Validate in `__post_init__`; dispatch with `match`
+  (`describe_command` ends in `assert_never`, so mypy flags a forgotten type). Commands say *what*; the envelope
+  `IssuedCommand(command, issued_by, signal_id)` says *who* and *where* (signal_id required exactly for
+  SetPhase/Preempt/ReleasePreemption, see `targets_signal`) and is what travels on the CommandBus.
+- `LogEntry(sim_time, source, message, signal_id)`, `EventLog` (`entries: tuple[...]`, `with_entry` returns a new
+  log), `Route` (`nodes`, `edges`, `seconds`; a simple path with `len(edges) == len(nodes) - 1`).
 
 ### adt/ (Phase 2: ADTs, AF, RI, _check_rep, no rep exposure)
 - `IntersectionState`: `_phase: int`, `_num_phases: int`, `_mode` (NORMAL/PREEMPTED), `_held_by: str | None`,
