@@ -5,8 +5,10 @@
    its write, the window that ``+=`` also has; CPython 3.12 rarely switches threads inside a
    bare ``+=``, but nothing guarantees it, so the window is made explicit to show the race
    reliably.)
-2. Cooldown: a separate check-then-set lets several of 100 simultaneous events fire;
-   CooldownTracker.try_acquire (check and set in one critical section) fires exactly once.
+2. Cooldown: a separate check-then-set lets several of 100 simultaneous events fire (the
+   test forces the interleaving with a barrier between check and set, so the bug shows
+   every run); CooldownTracker.try_acquire (check and set in one critical section) cannot be
+   split that way and fires exactly once.
 3. Ambulance vs MPLight on one signal: PressureAgent-style SetPhase calls race with an
    EmvAgent-style Preempt; because CityGrid does the hold check and the change under one
    lock, once the Preempt is accepted no SetPhase is ever accepted and the signal ends on
@@ -81,10 +83,12 @@ def test_race_1_unlocked_counter_loses_updates(tiny_switch_interval: None) -> No
 def test_race_2_cooldown_check_then_set(tiny_switch_interval: None) -> None:
     last_fired: dict[str, float] = {}
     racy_fires = LockedCounter()
+    between = threading.Barrier(100, timeout=10)
 
-    def racy() -> None:  # separate check and set: both threads can pass the check
-        if "t" not in last_fired or 10.0 - last_fired["t"] >= 5.0:
-            time.sleep(0)
+    def racy() -> None:  # separate check and set: every thread can pass the check
+        allowed = "t" not in last_fired or 10.0 - last_fired["t"] >= 5.0
+        between.wait()  # force the bad interleaving: all checks happen before any set
+        if allowed:
             last_fired["t"] = 10.0
             racy_fires.increment()
 
@@ -97,7 +101,7 @@ def test_race_2_cooldown_check_then_set(tiny_switch_interval: None) -> None:
 
     hammer(100, racy)
     hammer(100, atomic)
-    assert racy_fires.value > 1
+    assert racy_fires.value == 100
     assert atomic_fires.value == 1
 
 
