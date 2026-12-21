@@ -4,6 +4,7 @@ PressureAgent (MPLight), EmvAgent (EMVLight routing) and the MplightPolicy adapt
 """
 
 from signalmind.agents.base import Agent, AgentContext, AgentResult
+from signalmind.agents.emv_agent import EmvAgent
 from signalmind.agents.mplight_policy import DEFAULT_MODEL_DIR, MplightPolicy
 from signalmind.agents.pressure_agent import PhasePolicy, PressureAgent
 
@@ -12,6 +13,7 @@ __all__ = [
     "Agent",
     "AgentContext",
     "AgentResult",
+    "EmvAgent",
     "MplightPolicy",
     "PhasePolicy",
     "PressureAgent",
