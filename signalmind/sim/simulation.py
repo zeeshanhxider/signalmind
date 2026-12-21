@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -20,7 +21,7 @@ from signalmind.model import (
     TelemetryRecord,
     TrafficEvent,
 )
-from signalmind.resco_bridge import RescoModules, load_resco
+from signalmind.resco_bridge import RescoModules, load_resco, loaded_binding
 from signalmind.routing import RoadGraph
 from signalmind.runtime import CommandBus, EventBus
 from signalmind.sim.controllers import (
@@ -48,12 +49,13 @@ class SumoSimulation(threading.Thread):
 
     Each control step (``scenario.step_length`` seconds, 5 as in RESCO):
     1. drain the CommandBus and apply the commands: SetPhase holds a phase for at least
-       its min_seconds; Preempt holds a phase until released; ReleasePreemption ends it;
+       its min_seconds; Preempt holds a phase until the same vehicle releases it (a
+       Preempt or ReleasePreemption from another vehicle is ignored and logged);
        Reroute calls ``vehicle.setRoute``; Alert is logged;
     2. choose every signal's phase: a preempted phase, else an unexpired SetPhase, else the
        baseline controller (fixed time or max pressure); switch through RESCO's Signal,
        which inserts the yellow phase;
-    3. advance SUMO step_length seconds;
+    3. advance SUMO step_length seconds (the last step stops at end_time);
     4. observe with RESCO's Signal and ``mplight`` state function (the exact inputs the
        model was trained on), build a TelemetryRecord per signal and publish
        TRAFFIC_UPDATE events; publish EMERGENCY_DISPATCH for each scenario ambulance that
@@ -89,11 +91,21 @@ class SumoSimulation(threading.Thread):
             on_log: receives Alert messages and failed commands (default: logging).
             tripinfo: if given, SUMO writes per-vehicle trip statistics there.
         Raises:
-            ValueError: if controller is an unknown name.
+            ValueError: if controller is an unknown name, or RESCO is already loaded in this
+                process with a different SUMO binding than this run needs (the GUI needs
+                traci; choose the binding once at startup, before anything loads RESCO).
         """
         super().__init__(name="sumo-simulation", daemon=True)
         if isinstance(controller, str) and controller not in ("fixed", "maxpressure"):
             raise ValueError(f"unknown controller {controller!r}: use fixed or maxpressure")
+        self._use_libsumo = scenario.use_libsumo and not gui
+        already = loaded_binding()
+        if already is not None and already != self._use_libsumo:
+            have, need = ("libsumo", "traci") if already else ("traci", "libsumo")
+            raise ValueError(
+                f"RESCO is already loaded with {have} in this process, but this run needs "
+                f"{need}; load it with the right binding before anything else does"
+            )
         self._scenario = scenario
         self._commands = commands
         self._events = events
@@ -104,7 +116,7 @@ class SumoSimulation(threading.Thread):
         self._tripinfo = tripinfo
         # Simulator-thread state (touched only inside run()).
         self._holds: dict[str, tuple[int, float]] = {}  # signal -> (phase, until)
-        self._preempted: dict[str, int] = {}  # signal -> phase
+        self._preempted: dict[str, tuple[int, str]] = {}  # signal -> (phase, vehicle)
         self._ambulances: dict[str, AmbulanceSpec] = {}
         self._targets: dict[str, str] = {}  # vehicle -> hospital
         #: Exception that ended the run, if any.
@@ -143,7 +155,7 @@ class SumoSimulation(threading.Thread):
 
     def _run(self) -> None:
         scenario = self._scenario
-        mods = load_resco(use_libsumo=scenario.use_libsumo and not self._gui)
+        mods = load_resco(use_libsumo=self._use_libsumo)
         conn = mods.traffic_signal.traci  # the binding RESCO's Signal uses: one connection
         graph = RoadGraph.from_net_xml(scenario.network)
         scenario.validate_against(graph)
@@ -165,7 +177,9 @@ class SumoSimulation(threading.Thread):
                 for s, sig in signals.items():
                     sig.switch_phase(self._desired_phase(s, sig, tele[s], now, controller))
                 departed: list[str] = []
-                for _ in range(scenario.step_length):
+                # The last step is shortened so SUMO is never stepped past its --end time.
+                seconds = min(scenario.step_length, math.ceil(scenario.end_time - now))
+                for _ in range(seconds):
                     conn.simulationStep()
                     for sig in signals.values():
                         sig.step()
@@ -233,7 +247,12 @@ class SumoSimulation(threading.Thread):
         for amb in self._scenario.ambulances:
             options = [amb.hospital] if amb.hospital else list(self._scenario.hospitals)
             routes = {h: conn.simulation.findRoute(amb.origin_edge, entry[h]) for h in options}
-            hospital = min(options, key=lambda h: routes[h].travelTime)
+            reachable = [h for h in options if routes[h].edges]
+            if not reachable:
+                self._log(0.0, f"skipped ambulance {amb.vehicle_id}: no route from "
+                               f"{amb.origin_edge} to {', '.join(options)}")  # fmt: skip
+                continue
+            hospital = min(reachable, key=lambda h: routes[h].travelTime)
             route_id = f"route_{amb.vehicle_id}"
             conn.route.add(route_id, list(routes[hospital].edges))
             conn.vehicle.add(
@@ -251,12 +270,19 @@ class SumoSimulation(threading.Thread):
                 case SetPhase(phase_index=phase, min_seconds=seconds) if sid in signals:
                     if self._valid_phase(signals, sid, phase, now):
                         self._holds[sid] = (phase, now + seconds)
-                case Preempt(phase_index=phase) if sid in signals:
-                    if self._valid_phase(signals, sid, phase, now):
-                        self._preempted[sid] = phase
+                case Preempt(phase_index=phase, vehicle_id=vehicle) if sid in signals:
+                    holder = self._preempted.get(sid)
+                    if holder is not None and holder[1] != vehicle:
+                        self._log(now, f"ignored preempt by {vehicle}: held by {holder[1]}", sid)
+                    elif self._valid_phase(signals, sid, phase, now):
+                        self._preempted[sid] = (phase, vehicle)
                         self._holds.pop(sid, None)
-                case ReleasePreemption() if sid in signals:
-                    self._preempted.pop(sid, None)
+                case ReleasePreemption(vehicle_id=vehicle) if sid in signals:
+                    holder = self._preempted.get(sid)
+                    if holder is not None and holder[1] == vehicle:
+                        del self._preempted[sid]
+                    else:
+                        self._log(now, f"ignored release by {vehicle}: not the holder", sid)
                 case Reroute(vehicle_id=vehicle, edges=edges):
                     try:
                         conn.vehicle.setRoute(vehicle, list(edges))
@@ -282,7 +308,7 @@ class SumoSimulation(threading.Thread):
         controller: BaselineController,
     ) -> int:
         if signal_id in self._preempted:
-            return self._preempted[signal_id]
+            return self._preempted[signal_id][0]
         hold = self._holds.get(signal_id)
         if hold is not None and now < hold[1]:
             return hold[0]

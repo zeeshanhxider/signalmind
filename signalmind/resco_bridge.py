@@ -136,6 +136,19 @@ def _contained(argv: list[str]) -> Iterator[None]:
         root.setLevel(saved_level)
 
 
+def loaded_binding() -> bool | None:
+    """Tell which SUMO binding RESCO was loaded with in this process, if any.
+
+    Requires: nothing.
+    Effects:  none.
+
+    Returns:
+        True for libsumo, False for traci, None if load_resco has not been called yet.
+    """
+    with _lock:
+        return None if _loaded is None else _loaded.use_libsumo
+
+
 def load_resco(use_libsumo: bool = True) -> RescoModules:
     """Import the vendored RESCO modules in-process, once, with side effects contained.
 
