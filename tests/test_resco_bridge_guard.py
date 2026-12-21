@@ -19,6 +19,7 @@ raise before RESCO is imported, and the folder survives.
 from __future__ import annotations
 
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -72,13 +73,24 @@ def test_name_merely_containing_build_is_accepted(tmp_path: Path) -> None:
 
 
 def test_planted_egg_info_blocks_import_and_survives() -> None:
-    assert "resco_benchmark.config.config" not in sys.modules, "RESCO already imported here"
+    # Runs in a fresh interpreter: other tests may already have imported RESCO here.
+    script = (
+        "import sys\n"
+        "from signalmind import resco_bridge\n"
+        "try:\n"
+        "    resco_bridge.load_resco()\n"
+        "except RuntimeError as e:\n"
+        "    assert 'zz-guard-test' in str(e), e\n"
+        "    assert 'resco_benchmark.config.config' not in sys.modules\n"
+        "    print('BLOCKED')\n"
+    )
     planted = VENDOR / "zz-guard-test.egg-info"
     planted.mkdir()
     try:
-        with pytest.raises(RuntimeError, match="zz-guard-test"):
-            resco_bridge.load_resco()
+        proc = subprocess.run(
+            [sys.executable, "-c", script], cwd=REPO, capture_output=True, text=True, timeout=120
+        )
+        assert "BLOCKED" in proc.stdout, proc.stdout + proc.stderr
         assert planted.is_dir()
-        assert "resco_benchmark.config.config" not in sys.modules
     finally:
         shutil.rmtree(planted, ignore_errors=True)
