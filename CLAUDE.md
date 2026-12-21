@@ -314,7 +314,7 @@ Sample `policies/city.tp`:
 ```
 # Congestion anywhere wakes the MPLight agent
 trigger "congestion" on traffic_update at any
-  when pressure > 12
+  when pressure > 4        # grid4x4: median -2, 99th percentile 5 (12 never fires)
   cooldown 2
   run pressure_agent(min_green: 10);
 

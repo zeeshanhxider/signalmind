@@ -1,6 +1,8 @@
-# Congestion anywhere wakes the MPLight agent
+# Congestion anywhere wakes the MPLight agent.
+# On grid4x4, total pressure is -2 at the median and 5 at the 99th percentile, so > 4 means
+# real congestion (a few percent of readings).
 trigger "congestion" on traffic_update at any
-  when pressure > 12
+  when pressure > 4
   cooldown 2
   run pressure_agent(min_green: 10);
 

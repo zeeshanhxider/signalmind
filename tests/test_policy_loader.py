@@ -67,11 +67,11 @@ def test_city_policy() -> None:
     assert congestion.name == "congestion"
     assert congestion.event is EventType.TRAFFIC_UPDATE
     assert congestion.scope is None
-    assert congestion.condition == Compare(PressureExpr(), CompOp.GT, NumberExpr(12.0))
+    assert congestion.condition == Compare(PressureExpr(), CompOp.GT, NumberExpr(4.0))
     assert congestion.cooldown == 2
     assert congestion.call.agent is AgentName.PRESSURE_AGENT
     assert congestion.call.arg("min_green") == 10.0
-    assert congestion.line == 2
+    assert congestion.line == 4
     assert ambulance.event is EventType.EMERGENCY_DISPATCH
     assert ambulance.condition == Compare(SeverityExpr(), CompOp.GE, NumberExpr(2.0))
     assert ambulance.call.arg("target") == "nearest_hospital"
