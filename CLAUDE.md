@@ -144,6 +144,13 @@ it follow them.
   - `apply_command` validates against invariants, updates state and **puts the command on the CommandBus**
     for the simulator thread. Getters return frozen snapshots only. Every public method holds `_lock`.
 - Both ADTs: `_check_rep()` with one `assert` per RI clause, called at the start and end of every public method.
+- As built (branch 4): `IntersectionState` mutators are `set_phase(phase, now)`, `preempt(phase, vehicle_id, now)` and
+  `release(vehicle_id, now)` (they return False instead of changing a held signal), plus `snapshot()` returning a frozen
+  `IntersectionSnapshot`. `CityGrid.apply_command` takes only signal commands; `send(command, agent)` queues
+  Reroute/Alert. State changes are stamped with the grid clock (`now`, the latest telemetry time). Other helpers:
+  `is_held`, `held_by(vehicle)` (for EmvAgent's `finally`), `states()`, `latest_telemetry()`. `RoadGraph`
+  (`routing/road_graph.py`, `RoadGraph.from_net_xml`) and `CommandBus` (`runtime/buses.py`) were added in this branch
+  because CityGrid needs them.
 
 ### sim/ (thread confinement)
 - `SumoSimulation` owns the traci/libsumo connection and **all SUMO calls happen on its thread** (traci is not
