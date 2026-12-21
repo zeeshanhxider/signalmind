@@ -7,7 +7,10 @@ Partitions:
 - the ambulance in the scenario produces exactly one EMERGENCY_DISPATCH when it departs;
 - commands from the CommandBus are applied: a Preempt holds the signal on that phase
   (later telemetry shows it), a SetPhase is shown while its minimum time lasts;
+- a ReleasePreemption from a vehicle that does not hold the signal is ignored;
 - the max-pressure baseline also runs;
+- end_time not a multiple of step_length: the last step is shortened, no error;
+- an ambulance with no route to any hospital is skipped with a log message, the run goes on;
 - thread confinement: SUMO is only touched from the simulator thread (the simulation
   records the ids of the threads that called SUMO).
 """
@@ -23,7 +26,9 @@ import pytest
 from signalmind.model import (
     EventType,
     IssuedCommand,
+    LogEntry,
     Preempt,
+    ReleasePreemption,
     SetPhase,
     TrafficEvent,
 )
@@ -35,16 +40,25 @@ pytestmark = pytest.mark.sumo
 CITY = Path(__file__).resolve().parent.parent / "config" / "city.yaml"
 
 
+DEFAULT_AMB = (AmbulanceSpec("amb_test", depart=20.0, origin_edge="left0A0", severity=3),)
+
+
 def run(
-    controller: str, end_time: float, commands: CommandBus | None = None
+    controller: str,
+    end_time: float,
+    commands: CommandBus | None = None,
+    ambulances: tuple[AmbulanceSpec, ...] = DEFAULT_AMB,
+    log: list[LogEntry] | None = None,
 ) -> tuple[SumoSimulation, list[TrafficEvent]]:
-    scenario = dataclasses.replace(
-        load_scenario(CITY),
-        end_time=end_time,
-        ambulances=(AmbulanceSpec("amb_test", depart=20.0, origin_edge="left0A0", severity=3),),
-    )
+    scenario = dataclasses.replace(load_scenario(CITY), end_time=end_time, ambulances=ambulances)
     events = EventBus()
-    sim = SumoSimulation(scenario, commands or CommandBus(), events, controller=controller)
+    sim = SumoSimulation(
+        scenario,
+        commands or CommandBus(),
+        events,
+        controller=controller,
+        on_log=None if log is None else log.append,
+    )
     sim.start()
     received: list[TrafficEvent] = []
     while not events.is_closed:
@@ -60,6 +74,7 @@ def run(
 def test_fixed_time_run_publishes_telemetry_and_dispatch() -> None:
     commands = CommandBus()
     commands.put(IssuedCommand(Preempt(4, "amb_test"), issued_by="test", signal_id="B1"))
+    commands.put(IssuedCommand(ReleasePreemption("intruder"), issued_by="test", signal_id="B1"))
     commands.put(IssuedCommand(SetPhase(6, 300.0), issued_by="test", signal_id="C2"))
     sim, events = run("fixed", end_time=300.0, commands=commands)
 
@@ -87,3 +102,17 @@ def test_fixed_time_run_publishes_telemetry_and_dispatch() -> None:
 def test_max_pressure_run() -> None:
     _, events = run("maxpressure", end_time=60.0)
     assert sum(e.type is EventType.TRAFFIC_UPDATE for e in events) == 16 * 12
+
+
+def test_end_time_not_multiple_of_step_length() -> None:
+    _, events = run("fixed", end_time=12.0)
+    times = sorted({e.sim_time for e in events if e.type is EventType.TRAFFIC_UPDATE})
+    assert times == [5.0, 10.0, 12.0]
+
+
+def test_unroutable_ambulance_is_skipped() -> None:
+    log: list[LogEntry] = []
+    stuck = AmbulanceSpec("amb_stuck", depart=5.0, origin_edge="A0left0", severity=2)
+    _, events = run("fixed", end_time=30.0, ambulances=(stuck,), log=log)
+    assert not any(e.type is EventType.EMERGENCY_DISPATCH for e in events)
+    assert any("amb_stuck" in entry.message for entry in log)
