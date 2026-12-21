@@ -66,7 +66,8 @@ class PressureAgent:
 
         q = self._policy.q_values(tele.mplight_obs)
         phase = max(range(min(state.num_phases, len(q))), key=q.__getitem__)
-        min_green = float(ctx.call.arg("min_green", DEFAULT_MIN_GREEN) or DEFAULT_MIN_GREEN)
+        raw = ctx.call.arg("min_green")  # 0 is valid: only None means "absent"
+        min_green = DEFAULT_MIN_GREEN if raw is None else float(raw)
         # apply_command re-checks the hold atomically: if an ambulance took the signal since
         # the check above, the command is rejected and nothing reaches SUMO.
         accepted = ctx.grid.apply_command(signal, SetPhase(phase, min_green), self.name)

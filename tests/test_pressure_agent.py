@@ -101,3 +101,9 @@ def test_event_without_telemetry_is_ignored() -> None:
     )
     assert not agent.run(context).acted
     assert bus.drain() == ()
+
+
+def test_zero_min_green_is_respected() -> None:
+    grid, bus, agent, log = setup(Q)
+    agent.run(ctx(grid, log, args=(Arg("min_green", 0.0),)))
+    assert bus.drain()[0].command == SetPhase(5, 0.0)
