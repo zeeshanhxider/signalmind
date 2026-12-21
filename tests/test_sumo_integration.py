@@ -1,0 +1,89 @@
+"""Integration tests: SumoSimulation drives real SUMO on grid4x4 (needs SUMO).
+
+Partitions:
+- a 300 s run with the fixed-time baseline finishes without error and closes the EventBus;
+- every control step publishes one TRAFFIC_UPDATE per signal (16 signals, 5 s steps);
+- telemetry is valid: 13-entry MPLight observation, phase within 0..7;
+- the ambulance in the scenario produces exactly one EMERGENCY_DISPATCH when it departs;
+- commands from the CommandBus are applied: a Preempt holds the signal on that phase
+  (later telemetry shows it), a SetPhase is shown while its minimum time lasts;
+- the max-pressure baseline also runs;
+- thread confinement: SUMO is only touched from the simulator thread (the simulation
+  records the ids of the threads that called SUMO).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import threading
+from pathlib import Path
+
+import pytest
+
+from signalmind.model import (
+    EventType,
+    IssuedCommand,
+    Preempt,
+    SetPhase,
+    TrafficEvent,
+)
+from signalmind.runtime import CommandBus, EventBus
+from signalmind.sim import AmbulanceSpec, SumoSimulation, load_scenario
+
+pytestmark = pytest.mark.sumo
+
+CITY = Path(__file__).resolve().parent.parent / "config" / "city.yaml"
+
+
+def run(
+    controller: str, end_time: float, commands: CommandBus | None = None
+) -> tuple[SumoSimulation, list[TrafficEvent]]:
+    scenario = dataclasses.replace(
+        load_scenario(CITY),
+        end_time=end_time,
+        ambulances=(AmbulanceSpec("amb_test", depart=20.0, origin_edge="left0A0", severity=3),),
+    )
+    events = EventBus()
+    sim = SumoSimulation(scenario, commands or CommandBus(), events, controller=controller)
+    sim.start()
+    received: list[TrafficEvent] = []
+    while not events.is_closed:
+        event = events.get(timeout=1.0)
+        if event is not None:
+            received.append(event)
+    sim.join(timeout=120)
+    assert not sim.is_alive()
+    assert sim.error is None, repr(sim.error)
+    return sim, received
+
+
+def test_fixed_time_run_publishes_telemetry_and_dispatch() -> None:
+    commands = CommandBus()
+    commands.put(IssuedCommand(Preempt(4, "amb_test"), issued_by="test", signal_id="B1"))
+    commands.put(IssuedCommand(SetPhase(6, 300.0), issued_by="test", signal_id="C2"))
+    sim, events = run("fixed", end_time=300.0, commands=commands)
+
+    updates = [e for e in events if e.type is EventType.TRAFFIC_UPDATE]
+    steps = 300 // 5
+    assert len(updates) == 16 * steps
+    for e in updates:
+        assert e.telemetry is not None
+        assert len(e.telemetry.mplight_obs) == 13
+        assert 0 <= e.telemetry.current_phase < 8
+
+    dispatches = [e for e in events if e.type is EventType.EMERGENCY_DISPATCH]
+    assert len(dispatches) == 1
+    assert dispatches[0].vehicle_id == "amb_test"
+    assert dispatches[0].target_hospital in load_scenario(CITY).hospitals
+
+    late = [e.telemetry for e in updates if e.sim_time >= 100.0]
+    assert all(t.current_phase == 4 for t in late if t is not None and t.signal_id == "B1")
+    assert all(t.current_phase == 6 for t in late if t is not None and t.signal_id == "C2")
+
+    assert sim.sumo_thread_ids == {sim.ident}
+    assert threading.get_ident() not in sim.sumo_thread_ids
+
+
+def test_max_pressure_run() -> None:
+    _, events = run("maxpressure", end_time=60.0)
+    assert sum(e.type is EventType.TRAFFIC_UPDATE for e in events) == 16 * 12
