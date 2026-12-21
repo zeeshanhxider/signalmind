@@ -100,7 +100,11 @@ experiment runners and the plotting utilities. None of them is imported by the f
      stdout afterwards, and fills in the two config fields that skipped setup would
      have set.
    - `tests/test_resco_bridge.py` proves the import creates, deletes and changes nothing in the repo.
-   - **Never create a folder ending in `build`, `dist` or `.egg-info` inside `vendor/resco/`.**
+   - The `rmtree` itself cannot be switched off. So before any import of RESCO's config
+     (bridge and training driver), `vendored_resco_dir()` checks that `resco_benchmark`
+     comes from this folder, not from site-packages after a non-editable install, and
+     that nothing here ends in `build`, `dist` or `.egg-info`. Otherwise it refuses to
+     import (`tests/test_resco_bridge_guard.py`). Install with `pip install -e .`.
 4. Minor and harmless: `main.py` calls `logger.error(msg, e)` with a stray argument, so a
    failed `load_model` also prints a logging `TypeError`. RESCO ignores its `seed` option
    and starts SUMO with `--random`, so training is not reproducible run to run.
