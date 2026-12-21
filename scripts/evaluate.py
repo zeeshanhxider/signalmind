@@ -193,7 +193,8 @@ def write_report(out: Path, seconds: float, ctrl: dict[str, dict[str, Any]],
         "- MPLight was trained for 100 short episodes (about 6 minutes); longer training may "
         "change its ranking.",
         "- The EmvAgent reacts once per 5 s control step and the simulator does not wait for it, "
-        "so a pre-emption can arrive a step late.",
+        "so a pre-emption can arrive a step late, and ambulance trip times vary by a few "
+        "seconds between runs.",
         "",
     ]
     out.write_text("\n".join(lines))
