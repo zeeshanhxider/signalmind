@@ -163,6 +163,15 @@ it follow them.
   (vClass `emergency`) is inserted per `config/city.yaml`.
 - Signals not currently driven by an agent keep running their own SUMO program (`--controller fixed`) or
   RESCO's max-pressure rule (`--controller maxpressure`) — the baselines for `docs/RESULTS.md`.
+- As built (branch 5): every signal is driven through RESCO's `Signal.switch_phase` (so yellow is inserted and
+  `current_phase` stays correct); "fixed" is our `FixedTimeController` (10 s per green phase, like grid4x4's own
+  program) and "maxpressure" our `MaxPressureController` on the MPLight observation. Each step a signal shows: its
+  Preempt phase (until ReleasePreemption), else an unexpired SetPhase (held `min_seconds`, then back to the
+  baseline), else the baseline's choice. The CityGrid's phase is the phase agents commanded; actual phases are in
+  telemetry. Ambulances from `config/city.yaml` are inserted with vClass `emergency` on SUMO's fastest route to the
+  nearest hospital; EMERGENCY_DISPATCH is published when they depart. `config/city.yaml` paths are relative to its
+  folder; it uses held-out demand file 5 and seed 42. Still to add for the EmvAgent (branch 10): per-step ambulance
+  positions and live edge travel times published from the simulator thread.
 
 ### routing/ (Phase 1: recursive search with a termination proof)
 - `RoadGraph` (frozen): nodes = junctions, edges = SUMO edges with lengths and current travel-time estimates.
