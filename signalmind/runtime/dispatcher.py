@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 import logging
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 
 from signalmind.adt import CityGrid
@@ -47,6 +47,7 @@ class TriggerDispatcher(threading.Thread):
         *,
         max_workers: int = 8,
         stop: threading.Event | None = None,
+        on_event: Callable[[TrafficEvent], None] | None = None,
     ) -> None:
         """Prepare the dispatcher; ``start()`` runs it.
 
@@ -61,6 +62,7 @@ class TriggerDispatcher(threading.Thread):
             log: the shared log.
             max_workers: size of the agent thread pool.
             stop: set to stop dispatching (also set on shutdown, for running agents).
+            on_event: observer called with every event on this thread (e.g. statistics).
         """
         super().__init__(name="trigger-dispatcher", daemon=True)
         self._events = events
@@ -70,6 +72,7 @@ class TriggerDispatcher(threading.Thread):
         self._log = log
         self._max_workers = max_workers
         self.stop_event = stop or threading.Event()
+        self._on_event = on_event
         self._cooldowns = CooldownTracker()
         #: Events taken from the bus.
         self.events_seen = LockedCounter()
@@ -101,6 +104,8 @@ class TriggerDispatcher(threading.Thread):
                 pool.shutdown(wait=True)
 
     def _dispatch(self, event: TrafficEvent, pool: ThreadPoolExecutor) -> None:
+        if self._on_event is not None:
+            self._on_event(event)
         if event.type is EventType.TRAFFIC_UPDATE and event.telemetry is not None:
             self._grid.update_telemetry(event.telemetry)
         for trigger in self._engine.get().match(event):

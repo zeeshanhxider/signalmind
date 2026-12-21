@@ -5,11 +5,14 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import sys
-import threading
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from signalmind.app.dashboard import render_dashboard
+
+if TYPE_CHECKING:
+    from signalmind.app.system import SignalMindSystem
 
 REPO = Path(__file__).resolve().parent.parent.parent
 
@@ -57,7 +60,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except SystemExit as exc:  # argparse: --help (0) or a usage error (2)
         return int(exc.code or 0)
 
-    from signalmind.dsl import AgentName, load_policy_file
+    from signalmind.dsl import load_policy_file
     from signalmind.routing import RoadGraph
     from signalmind.sim import load_scenario
 
@@ -81,102 +84,64 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"  {error}", file=sys.stderr)
         return 2
 
-    from signalmind.adt import CityGrid
-    from signalmind.agents import Agent, EmvAgent, MplightPolicy, PressureAgent
-    from signalmind.agents.mplight_baseline import MplightBaseline
-    from signalmind.engine import EngineRef, TriggerEngine
-    from signalmind.resco_bridge import load_resco
-    from signalmind.runtime import CommandBus, EventBus, SharedEventLog, TriggerDispatcher
-    from signalmind.sim import BaselineController, SumoSimulation
+    from signalmind.app.system import SignalMindSystem
 
-    use_libsumo = scenario.use_libsumo and not args.gui
-    load_resco(use_libsumo=use_libsumo)  # choose the SUMO binding once, before anything else
-
-    needs_model = args.controller == "mplight" or any(
-        t.call.agent is AgentName.PRESSURE_AGENT for t in loaded.program.triggers
-    )
-    policy = None
-    if needs_model:
-        try:
-            policy = MplightPolicy(args.model, use_libsumo=use_libsumo)
-        except (FileNotFoundError, ValueError) as exc:
-            print(f"signalmind: {exc}", file=sys.stderr)
-            return 2
-
-    commands, events, log = CommandBus(), EventBus(), SharedEventLog()
-    grid = CityGrid(graph, scenario.hospitals, commands)
-    agents: dict[AgentName, Agent] = {AgentName.EMV_AGENT: EmvAgent()}
-    if policy is not None:
-        agents[AgentName.PRESSURE_AGENT] = PressureAgent(policy)
-    controller: str | BaselineController = args.controller
-    if args.controller == "mplight":
-        assert policy is not None
-        controller = MplightBaseline(policy, graph.signals)
-
-    stop = threading.Event()
-    engine = EngineRef(TriggerEngine(loaded.program))
-    dispatcher = TriggerDispatcher(events, grid, engine, agents, log, stop=stop)
-    sim = SumoSimulation(
-        scenario, commands, events, controller=controller, gui=args.gui, stop=stop,
-        on_log=log.append, on_network=grid.update_network, tripinfo=args.tripinfo,
-    )  # fmt: skip
+    try:
+        system = SignalMindSystem(
+            scenario, loaded.program, controller=args.controller, model_dir=args.model,
+            gui=args.gui, tripinfo=args.tripinfo,
+        )  # fmt: skip
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"signalmind: {exc}", file=sys.stderr)
+        return 2
 
     mtime = args.policy.stat().st_mtime
     next_dashboard = args.every
     print(f"SignalMind: {len(loaded.program.triggers)} trigger(s) from {args.policy}, "
           f"controller {args.controller}, {scenario.end_time:.0f} s simulated")  # fmt: skip
-    dispatcher.start()
-    sim.start()
+    system.start()
     try:
-        while sim.is_alive():
-            sim.join(timeout=0.5)
+        while system.running():
+            system.wait(timeout=0.5)
             try:
                 new_mtime = args.policy.stat().st_mtime
             except OSError:
                 new_mtime = mtime
             if new_mtime != mtime:
                 mtime = new_mtime
-                result = engine.reload(args.policy, signals=graph.signals,
-                                       hospitals=scenario.hospitals)  # fmt: skip
+                result = system.reload(args.policy)
                 print("policy reloaded" if result.ok else "policy NOT reloaded (errors kept old):")
                 for error in result.errors:
                     print(f"  {error}")
-            if not args.quiet and grid.now >= next_dashboard:
+            if not args.quiet and system.grid.now >= next_dashboard:
                 next_dashboard += args.every
-                print(_dashboard(grid, dispatcher, log))
+                print(_dashboard(system))
     except KeyboardInterrupt:
         print("stopping...")
-        stop.set()
-        sim.join()
-    dispatcher.join()
+        system.stop()
+    system.join()
 
+    log = system.log
     for entry in log.snapshot():
         where = f" [{entry.signal_id}]" if entry.signal_id else ""
         print(f"{entry.sim_time:6.0f}s {entry.source}{where}: {entry.message}")
-    print(_dashboard(grid, dispatcher, log, recent=0))
-    held = {s: st.held_by for s, st in grid.states().items() if st.held_by}
+    print(_dashboard(system, recent=0))
+    held = system.held_at_end()
     print(f"held at end: {', '.join(sorted(held)) or 'none'}")
-    if sim.error is not None:
-        print(f"signalmind: simulation failed: {sim.error!r}", file=sys.stderr)
+    if system.error is not None:
+        print(f"signalmind: simulation failed: {system.error!r}", file=sys.stderr)
         return 1
     return 0
 
 
-def _dashboard(grid: object, dispatcher: object, log: object, recent: int = 5) -> str:
-    from signalmind.adt import CityGrid
-    from signalmind.runtime import SharedEventLog
-    from signalmind.runtime.dispatcher import TriggerDispatcher
-
-    assert isinstance(grid, CityGrid) and isinstance(dispatcher, TriggerDispatcher)
-    assert isinstance(log, SharedEventLog)
-    held = {s: st.held_by for s, st in grid.states().items() if st.held_by is not None}
+def _dashboard(system: SignalMindSystem, recent: int = 5) -> str:
     return render_dashboard(
-        sim_time=grid.now,
-        events=dispatcher.events_seen.value,
-        agents_started=dispatcher.agents_started.value,
-        skipped=dispatcher.skipped_by_cooldown.value,
-        held=held,
-        recent=log.tail(recent),
+        sim_time=system.grid.now,
+        events=system.dispatcher.events_seen.value,
+        agents_started=system.dispatcher.agents_started.value,
+        skipped=system.dispatcher.skipped_by_cooldown.value,
+        held=system.held_at_end(),
+        recent=system.log.tail(recent),
     )
 
 
