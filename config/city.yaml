@@ -1,0 +1,23 @@
+# SignalMind scenario: RESCO's grid4x4 district (16 signals).
+# Relative paths are resolved against the folder of this file.
+
+network: ../vendor/resco/resco_benchmark/environments/grid4x4/grid4x4.net.xml
+# Demand file 5 is held out from training (train_mplight.py uses 1-4), so demos and
+# evaluate.py run on traffic the model has never seen.
+routes: ../vendor/resco/resco_benchmark/environments/grid4x4/grid4x4_5.rou.xml
+
+end_time: 3600      # simulated seconds
+step_length: 5      # seconds per control step, as in RESCO
+seed: 42            # SUMO --seed; fixed so every controller sees the same traffic
+use_libsumo: true   # in-process SUMO (Linux and macOS); the GUI always uses traci
+
+# Hospital junctions: dead ends at two corners of the grid.
+hospitals: [top3, right0]
+
+# Ambulances inserted during the run; each one triggers an emergency_dispatch event.
+ambulances:
+  - id: amb1
+    depart: 300         # seconds
+    origin_edge: left0A0
+    severity: 3         # 0..5
+    hospital: null      # null = nearest hospital by current travel time
