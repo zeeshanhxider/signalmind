@@ -37,6 +37,8 @@ export SUMO_HOME="$(python -c 'import sumo, os; print(os.path.dirname(sumo.__fil
 
 ## Check
 
+ruff, mypy --strict and pytest are run locally before every commit (there is no CI server):
+
 ```bash
 ruff check signalmind tests
 mypy --strict signalmind

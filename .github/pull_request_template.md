@@ -16,7 +16,7 @@
 ## How to review
 
 <!-- The 3–4 files that matter most, in reading order, and exactly what to look at in each.
-     The reviewer does not need to run anything; CI runs ruff, mypy --strict and pytest. -->
+     The reviewer does not need to run anything: ruff, mypy --strict and pytest were run locally. -->
 1. `path/to/file` — what to check.
 2. `path/to/file` — what to check.
 3. `path/to/file` — what to check.
@@ -28,4 +28,4 @@
 2.
 
 ---
-CI must be green before merging. Claude Code never approves or merges its own PRs: a teammate does.
+ruff, mypy --strict and pytest pass locally on the final commit. Claude Code never approves or merges its own PRs: a teammate does.

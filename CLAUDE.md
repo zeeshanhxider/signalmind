@@ -314,7 +314,7 @@ Plus `policies/broken.tp` (missing operand, missing `;`, unknown agent, then a v
   **teammate**. Claude Code never approves or merges its own PRs.
 
 Branch order (do 2 first: it's the riskiest):
-1. `feature/project-skeleton` (pyproject, layout, LICENSE GPL-3.0, CI with pytest/mypy/ruff)
+1. `feature/project-skeleton` (pyproject, layout, LICENSE GPL-3.0, local checks: pytest/mypy/ruff)
 2. `feature/vendor-resco` (copy files unmodified + hash manifest test, `vendor/resco/README.md`; prove
    `scripts/train_mplight.py` runs one short episode and saves a model; prove RESCO's FRAP model and `mplight`
    state import in-process without side effects on our repo, or else fall back to our own loader that rebuilds
