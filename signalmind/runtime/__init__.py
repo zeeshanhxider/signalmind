@@ -1,8 +1,9 @@
 """Concurrency: EventBus, CommandBus, TriggerDispatcher and SharedEventLog.
 
-``TriggerDispatcher`` lives in ``signalmind.runtime.dispatcher`` and is re-exported here
-lazily, because it depends on the agents (which depend on CityGrid, which depends on the
-buses in this package).
+``TriggerDispatcher`` lives in ``signalmind.runtime.dispatcher``. The name
+``signalmind.runtime.TriggerDispatcher`` also works, resolved lazily: the dispatcher depends
+on the agents, which depend on CityGrid, which depends on the buses in this package, so an
+eager import here would be a cycle.
 """
 
 from typing import Any
@@ -16,7 +17,6 @@ __all__ = [
     "EventBus",
     "LockedCounter",
     "SharedEventLog",
-    "TriggerDispatcher",
 ]
 
 
