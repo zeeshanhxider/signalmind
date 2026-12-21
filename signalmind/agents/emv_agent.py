@@ -22,7 +22,8 @@ class EmvAgent:
        ``find_route``; if it differs from the route the vehicle is following, issue a Reroute;
     4. pre-empt the next junction's signal on the phase that serves the vehicle's turn
        (green wave), through ``CityGrid.apply_command`` (so a light held by another ambulance
-       is never taken over).
+       is never taken over); if a re-route changes the turn at a junction already held, the
+       hold is moved to the new turn's phase.
     Every pre-emption is released in ``finally``, so a stop request, an error or the end of the
     simulation can never leave a light held. Left out of EMVLight: its learned (RL) signal
     agents; routing and pre-emption here are rule-based (see docs/PAPERS.md).
@@ -70,7 +71,7 @@ class EmvAgent:
         if target is None:  # nearest hospital not chosen by the simulator: pick it now
             target = min(sorted(grid.hospitals), key=lambda h: _free_flow_eta(grid, event, h))
 
-        held: set[str] = set()
+        held: dict[str, int] = {}  # junction -> phase held for the vehicle
         reroutes = preempts = 0
         followed: tuple[str, ...] | None = None
         seen = -1.0
@@ -92,9 +93,9 @@ class EmvAgent:
                 if status is not None and status.edge_id in graph.edges:
                     edge = graph.edge(status.edge_id)
                     junction = edge.to_node
-                    for passed in sorted(held - {junction}):  # release behind
+                    for passed in sorted(set(held) - {junction}):  # release behind
                         grid.apply_command(passed, ReleasePreemption(vehicle), self.name)
-                        held.discard(passed)
+                        del held[passed]
                     route = (
                         None
                         if junction == target
@@ -111,17 +112,22 @@ class EmvAgent:
                             grid.send(Reroute(vehicle, full), self.name)
                             reroutes += followed is not None
                             followed = full
-                        if junction in graph.signals and junction not in held:
-                            phase = graph.phase_for(junction, edge.id, route.edges[0])
-                            if phase is not None and grid.apply_command(
-                                junction, Preempt(phase, vehicle), self.name
-                            ):
-                                held.add(junction)
-                                preempts += 1
+                        phase = (
+                            graph.phase_for(junction, edge.id, route.edges[0])
+                            if junction in graph.signals
+                            else None
+                        )
+                        # (Re-)pre-empt when the junction is not held yet, or when a re-route
+                        # changed the turn: otherwise the ambulance would wait at red behind
+                        # its own hold.
+                        if phase is not None and held.get(junction) != phase:
+                            if grid.apply_command(junction, Preempt(phase, vehicle), self.name):
+                                preempts += junction not in held
+                                held[junction] = phase
                 if self._on_step is not None:
                     self._on_step()
         finally:
-            for signal in sorted(held | grid.held_by(vehicle)):
+            for signal in sorted(set(held) | grid.held_by(vehicle)):
                 grid.apply_command(signal, ReleasePreemption(vehicle), self.name)
 
         if arrived_at is not None:
