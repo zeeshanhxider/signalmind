@@ -4,7 +4,8 @@ Partitions:
 - valid input: policies/city.tp; an empty file; comments and whitespace only;
 - syntax errors (load never raises; program is None; each error has a line): missing
   operand, missing ';', unknown agent, garbage characters, negative cooldown (the grammar
-  has no minus sign), policies/broken.tp (every broken trigger reported);
+  has no minus sign), policies/broken.tp (every broken trigger reported), a condition
+  nested too deeply for the recursive parser (reported as an error, not a RecursionError);
 - broken then valid: loading broken.tp and then city.tp gives a clean program (the loader
   keeps no state between calls);
 - AST shape: operator precedence not > and > or; parentheses override it; directions and
@@ -162,3 +163,13 @@ def test_program_is_immutable() -> None:
     assert isinstance(program.triggers, tuple)
     with pytest.raises(dataclasses.FrozenInstanceError):
         program.triggers[0].cooldown = 5  # type: ignore[misc]
+
+
+def test_deeply_nested_condition_is_an_error_not_a_crash() -> None:
+    deep = "(" * 2000 + "pressure > 1" + ")" * 2000
+    result = load_policy(f'trigger "t" on traffic_update when {deep} run pressure_agent();')
+    assert result.program is None
+    assert any("nested too deeply" in str(e) for e in result.errors)
+    assert load_policy(
+        'trigger "t" on traffic_update when ((pressure > 1)) run pressure_agent();'
+    ).ok
