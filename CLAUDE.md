@@ -310,8 +310,13 @@ Plus `policies/broken.tp` (missing operand, missing `;`, unknown agent, then a v
 
 - Repo: private, on `zeeshanhxider`. Branch protection on private repos needs a paid plan, so `main` is
   protected **by convention**: nobody pushes to `main` directly; `feature/*` and `bugfix/*` branches;
-  `type(scope): summary` commits; tests committed before code where possible; every merge via a PR reviewed by a
-  **teammate**. Claude Code never approves or merges its own PRs.
+  `type(scope): summary` commits; tests committed before code where possible; every change reaches `main`
+  through a PR.
+- **No human reviews.** For each branch Claude Code: writes tests first; implements; runs ruff,
+  `mypy --strict` and pytest locally; opens the PR with `.github/pull_request_template.md` filled in; runs
+  `/code-review` on the PR and posts its findings as one PR comment titled **"Automated review (Claude Code)"**;
+  fixes every real finding (noting the fixing commit); then merges the PR itself with a **merge commit**,
+  deletes the branch and starts the next one. No CI server: the three checks run locally before every commit.
 
 Branch order (do 2 first: it's the riskiest):
 1. `feature/project-skeleton` (pyproject, layout, LICENSE GPL-3.0, local checks: pytest/mypy/ruff)
