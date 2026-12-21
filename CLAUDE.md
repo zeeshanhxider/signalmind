@@ -185,6 +185,12 @@ it follow them.
 - Grammar in section 7. AST = frozen dataclasses; `AstBuilder` visitor; `CollectingErrorListener`;
   `load_policy(source) -> LoadResult(program, errors)` never raises on bad syntax; semantic checks (unknown
   agent/argument, unknown signal in `at`, negative cooldown, duplicate name).
+- As built (branch 7): `load_policy(source, signals=, hospitals=)` / `load_policy_file(path, ...)` return
+  `LoadResult(program, errors)` (exactly one of them set; `PolicyError(line, column, message)`). Semantic checks:
+  unique names; `pressure_agent` only on `traffic_update`, `emv_agent` only on `emergency_dispatch`; arguments
+  `min_green` (number >= 0, default 10) and `target` (`nearest_hospital` or a hospital); `queue`/`wait`/`pressure`
+  only in traffic_update conditions, `severity` only in emergency/incident ones; `at <signal>` must be known and is
+  not allowed on emergency_dispatch. A negative cooldown is a *syntax* error (no minus sign in the grammar).
 - `TriggerEngine.match(event) -> tuple[AgentCall, ...]`, pure and stateless. Hot reload swaps the engine
   reference under a lock.
 
