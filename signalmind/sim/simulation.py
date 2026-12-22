@@ -239,7 +239,14 @@ class SumoSimulation(threading.Thread):
             "--no-step-log", "true",
         ]  # fmt: skip
         if self._gui:
-            cmd += ["--delay", str(self._gui_delay_ms), "--start", "true"]
+            cmd += ["--delay", str(self._gui_delay_ms), "--start", "true",
+                    "--window-size", "1200,950", "--window-pos", "40,40"]  # fmt: skip
+            settings = Path(self._scenario.network).resolve().parents[0] / "gui-settings.xml"
+            repo_settings = Path(__file__).resolve().parents[2] / "config" / "gui-settings.xml"
+            for candidate in (settings, repo_settings):
+                if candidate.is_file():
+                    cmd += ["--gui-settings-file", str(candidate)]
+                    break
         if self._tripinfo is not None:
             cmd += ["--tripinfo-output", str(self._tripinfo)]
             cmd += ["--tripinfo-output.write-unfinished", "true"]
