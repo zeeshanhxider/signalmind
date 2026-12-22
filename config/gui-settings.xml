@@ -1,10 +1,12 @@
-<!-- sumo-gui view for the demo: the whole 4x4 grid, vehicles drawn 4x larger so they are
-     visible from a projector, the ambulance in its own colour (red). -->
+<!-- sumo-gui view for the demo: the whole 4x4 grid, vehicles drawn 10x larger so they are
+     visible from a projector (yellow = normal traffic, red = the ambulance).
+     Attribute names follow SUMO's own saved settings files (vehicle_exaggeration etc.). -->
 <viewsettings>
     <scheme name="signalmind demo">
         <background backgroundColor="white" showGrid="0"/>
-        <vehicles vehicleMode="0" vehicleQuality="2" vehicleSize.exaggeration="4"
-                  vehicleSize.minSize="1" vehicleSize.constantSize="0"/>
+        <lanes laneShowBorders="1" laneWidthExaggeration="1"/>
+        <vehicles vehicleMode="0" vehicleQuality="2" vehicle_minSize="1"
+                  vehicle_exaggeration="10" vehicle_constantSize="0"/>
     </scheme>
     <viewport zoom="90" x="750" y="750"/>
 </viewsettings>
