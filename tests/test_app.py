@@ -4,6 +4,8 @@ Partitions:
 - dashboard rendering (pure): time, counters, held signals, latest log lines;
 - a broken policy: exit code 2 and every error printed with its line, nothing started;
 - a missing policy file: exit code 2;
+- --gui with no X display (macOS/Linux): exit code 2 at once with a hint about XQuartz;
+- the next dashboard time skips missed periods (no repeated blocks);
 - (SUMO) the full system on policies/city.tp for 600 s: exit code 0, MPLight agents ran,
   the ambulance arrived through the EmvAgent, no signal held at the end;
 - (SUMO) --controller mplight runs the trained model as the baseline for every signal.
@@ -68,3 +70,20 @@ def test_mplight_controller(capsys: pytest.CaptureFixture[str]) -> None:
     finally:
         empty.unlink()
     assert code == 0, capsys.readouterr().out
+
+
+def test_next_dashboard_time_skips_missed_periods() -> None:
+    from signalmind.app.__main__ import next_dashboard_time
+
+    assert next_dashboard_time(now=0.0, every=60.0) == 60.0
+    assert next_dashboard_time(now=245.0, every=60.0) == 300.0
+    assert next_dashboard_time(now=600.0, every=60.0) == 660.0  # no repeated blocks at the end
+
+
+def test_gui_without_display_fails_fast(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.setattr("sys.platform", "darwin")
+    assert main([str(REPO / "policies" / "city.tp"), "--gui"]) == 2
+    assert "XQuartz" in capsys.readouterr().err
