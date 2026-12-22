@@ -78,6 +78,7 @@ class SumoSimulation(threading.Thread):
         on_log: Callable[[LogEntry], None] | None = None,
         tripinfo: Path | None = None,
         on_network: Callable[[NetworkSnapshot], None] | None = None,
+        gui_delay_ms: int = 100,
     ) -> None:
         """Prepare the simulation; ``start()`` runs it.
 
@@ -96,6 +97,8 @@ class SumoSimulation(threading.Thread):
             on_network: receives a NetworkSnapshot after every step (ambulance positions and
                 live travel times; usually CityGrid.update_network), and a final one with
                 ended=True when the run stops for any reason.
+            gui_delay_ms: with gui, sumo-gui waits this many real milliseconds per simulated
+                second, so a demo is watchable (0 = as fast as possible).
         Raises:
             ValueError: if controller is an unknown name, or RESCO is already loaded in this
                 process with a different SUMO binding than this run needs (the GUI needs
@@ -121,6 +124,7 @@ class SumoSimulation(threading.Thread):
         self._on_log = on_log
         self._tripinfo = tripinfo
         self._on_network = on_network
+        self._gui_delay_ms = max(0, gui_delay_ms)
         self._last_network: NetworkSnapshot | None = None
         self._ambulance_road: dict[str, str] = {}  # vehicle -> last road seen
         self._arrived: set[str] = set()
@@ -234,6 +238,8 @@ class SumoSimulation(threading.Thread):
             "--no-warnings", "true",
             "--no-step-log", "true",
         ]  # fmt: skip
+        if self._gui:
+            cmd += ["--delay", str(self._gui_delay_ms), "--start", "true"]
         if self._tripinfo is not None:
             cmd += ["--tripinfo-output", str(self._tripinfo)]
             cmd += ["--tripinfo-output.write-unfinished", "true"]

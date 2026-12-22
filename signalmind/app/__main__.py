@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import math
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -29,11 +31,28 @@ def _parse(argv: Sequence[str]) -> argparse.Namespace:
     p.add_argument("--controller", choices=("fixed", "maxpressure", "mplight"), default="fixed",
                    help="baseline for signals no agent is driving")  # fmt: skip
     p.add_argument("--gui", action="store_true", help="show sumo-gui (uses traci)")
+    p.add_argument("--delay", type=int, default=100,
+                   help="with --gui: real ms per simulated second (default 100)")  # fmt: skip
     p.add_argument("--model", type=Path, default=REPO / "models" / "mplight")
     p.add_argument("--tripinfo", type=Path, help="write SUMO trip statistics to this file")
     p.add_argument("--quiet", action="store_true", help="no periodic dashboard")
     p.add_argument("--every", type=float, default=60.0, help="dashboard period (sim seconds)")
     return p.parse_args(list(argv))
+
+
+def next_dashboard_time(now: float, every: float) -> float:
+    """Return the next multiple of every strictly after now.
+
+    Requires: every > 0.
+    Effects:  none.
+
+    Args:
+        now: current simulation time.
+        every: dashboard period.
+    Returns:
+        The time of the next dashboard print (missed periods are skipped, not repeated).
+    """
+    return (math.floor(now / every) + 1) * every
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -59,6 +78,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         args = _parse(sys.argv[1:] if argv is None else argv)
     except SystemExit as exc:  # argparse: --help (0) or a usage error (2)
         return int(exc.code or 0)
+
+    if args.gui and sys.platform != "win32" and not os.environ.get("DISPLAY"):
+        hint = (
+            "start XQuartz (Applications > Utilities), then run: export DISPLAY=:0; "
+            "export XAUTHORITY=$HOME/.Xauthority"
+            if sys.platform == "darwin"
+            else "run it from a desktop session (DISPLAY is not set)"
+        )
+        print(f"signalmind: --gui needs an X display: {hint}", file=sys.stderr)
+        return 2
 
     from signalmind.dsl import load_policy_file
     from signalmind.routing import RoadGraph
@@ -89,7 +118,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         system = SignalMindSystem(
             scenario, loaded.program, controller=args.controller, model_dir=args.model,
-            gui=args.gui, tripinfo=args.tripinfo,
+            gui=args.gui, tripinfo=args.tripinfo, gui_delay_ms=args.delay,
         )  # fmt: skip
     except (FileNotFoundError, ValueError) as exc:
         print(f"signalmind: {exc}", file=sys.stderr)
@@ -114,7 +143,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 for error in result.errors:
                     print(f"  {error}")
             if not args.quiet and system.grid.now >= next_dashboard:
-                next_dashboard += args.every
+                next_dashboard = next_dashboard_time(system.grid.now, args.every)
                 print(_dashboard(system))
     except KeyboardInterrupt:
         print("stopping...")
