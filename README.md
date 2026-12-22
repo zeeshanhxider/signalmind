@@ -70,7 +70,7 @@ what is vendored and why.
 
 ```bash
 python -m signalmind policies/city.tp                       # 1 simulated hour, dashboard every 60 s
-python -m signalmind policies/city.tp --seconds 600 --gui    # watch it in sumo-gui
+python -m signalmind policies/city.tp --seconds 600 --gui    # watch it in sumo-gui (--delay ms)
 python -m signalmind policies/city.tp --controller maxpressure --seed 7
 ```
 
@@ -81,6 +81,8 @@ python -m signalmind policies/city.tp --controller maxpressure --seed 7
   and prints the errors.
 - `--controller fixed|maxpressure|mplight`: what the signals do when no agent drives them.
 - `python -m signalmind policies/broken.tp` shows the error messages.
+- macOS GUI: sumo-gui needs XQuartz (`brew install --cask xquartz`). Start XQuartz, then
+  `export DISPLAY=:0; export XAUTHORITY=$HOME/.Xauthority` (not needed after a fresh login).
 
 ## Evaluate
 

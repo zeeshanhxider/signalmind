@@ -37,6 +37,7 @@ class SignalMindSystem:
         gui: bool = False,
         tripinfo: Path | None = None,
         on_event: Callable[[TrafficEvent], None] | None = None,
+        gui_delay_ms: int = 100,
     ) -> None:
         """Wire a run.
 
@@ -53,6 +54,7 @@ class SignalMindSystem:
             gui: show sumo-gui.
             tripinfo: SUMO trip statistics output file.
             on_event: called (on the dispatcher thread) with every event.
+            gui_delay_ms: with gui, real milliseconds per simulated second.
         Raises:
             FileNotFoundError: if the model is needed but missing.
             ValueError: if the scenario does not fit the network or the controller is unknown.
@@ -88,6 +90,7 @@ class SignalMindSystem:
         self.simulation = SumoSimulation(
             scenario, commands, events, controller=chosen, gui=gui, stop=self.stop_event,
             on_log=self.log.append, on_network=self.grid.update_network, tripinfo=tripinfo,
+            gui_delay_ms=gui_delay_ms,
         )  # fmt: skip
 
     def start(self) -> None:
